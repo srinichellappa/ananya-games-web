@@ -1,0 +1,447 @@
+/* Two-phone play on the same Wi-Fi. Wraps window.AndroidNet (NetBridge.java) and draws the
+   shared "Find my friend" screen used by Sea Battle, Word Tiles and Quiz Duel.
+
+   Both phones announce themselves and look for each other at the same time. The phone with the
+   smaller id connects straight away; the other waits a few seconds first, so they don't both dial
+   at once. If the router blocks the announcements, a short game code (the end of the phone's Wi-Fi
+   address) can be typed in instead. Messages are JSON objects. */
+(function () {
+  'use strict';
+  var S = App.Store, esc = App.esc;
+  var AN = window.AndroidNet || null;
+  var me = { id: S.get('net.id', ''), name: S.get('net.name', '') };
+  if (!me.id) { me.id = Math.random().toString(16).slice(2, 10); S.set('net.id', me.id); }
+
+  var cur = null;   // { game, title, el, h, state: idle|search|link|paired, peer, found, ip, timers, note }
+
+  function clearTimers() { if (cur) { cur.timers.forEach(clearTimeout); cur.timers = []; } }
+  function later(fn, ms) { if (cur) cur.timers.push(setTimeout(fn, ms)); }
+  function svcName(game) { return me.name.replace(/[~\s]+/g, ' ').trim().slice(0, 20) + '~' + game + '~' + me.id; }
+  function parseSvc(n) {
+    var p = String(n).split('~');
+    return p.length < 3 ? null : { name: p[0], game: p[1], id: p[2].slice(0, 8), svc: n };
+  }
+
+  window.__netEvent = function (json) {
+    var e; try { e = JSON.parse(json); } catch (x) { return; }
+    if (App.Net.roomEvent && App.Net.roomEvent(e)) return;   // a game room (up to 4 phones) is open
+    if (!cur) return;
+    switch (e.e) {
+      case 'hosting': cur.ip = e.ip || cur.ip; render(); break;
+      case 'found': {
+        var f = parseSvc(e.name);
+        if (!f || f.game !== cur.game || f.id === me.id) return;
+        cur.found[f.id] = f; render();
+        if (cur.state === 'search') {
+          if (me.id < f.id) AN.join(f.svc);
+          else later(function () { if (cur && cur.state === 'search' && cur.found[f.id]) AN.join(f.svc); }, 4500);
+        }
+        break;
+      }
+      case 'lost': { var g = parseSvc(e.name); if (g && cur.found[g.id]) { delete cur.found[g.id]; render(); } break; }
+      case 'connected':
+        if (cur.state === 'paired') return;
+        cur.state = 'link'; clearTimers(); render();
+        send({ t: 'hello', v: 1, game: cur.game, id: me.id, name: me.name });
+        later(function () { if (cur && cur.state === 'link') { AN.close(); retry('That phone didn\'t answer. Trying again…'); } }, 7000);
+        break;
+      case 'msg': {
+        var m; try { m = JSON.parse(e.data); } catch (x) { return; }
+        if (m.t === 'hello') {
+          if (m.game !== cur.game) {
+            send({ t: 'bye', why: 'game' }); AN.close();
+            retry(esc(m.name || 'Your friend') + ' opened a different game. Ask them to open <b>' + esc(cur.title) + '</b>.');
+            return;
+          }
+          if (cur.state === 'paired') return;
+          cur.state = 'paired'; clearTimers();
+          cur.peer = { id: String(m.id), name: String(m.name || 'Friend').slice(0, 20) };
+          AN.settle();
+          var fr = S.get('net.friends', {}); fr[cur.peer.id] = cur.peer.name; S.set('net.friends', fr);
+          App.vibrate(40);
+          cur.h.onPeer(cur.peer);
+        } else if (m.t === 'bye') {
+          if (cur.state === 'paired') { var p = cur.peer; cur.state = 'idle'; AN.close(); cur.h.onClosed('left', p); }
+        } else if (cur.state === 'paired') {
+          cur.h.onMessage(m);
+        }
+        break;
+      }
+      case 'joinfail':
+        if (cur.state === 'search') { cur.note = 'Couldn\'t reach that phone yet — still looking…'; render(); }
+        break;
+      case 'closed':
+        if (cur.state === 'paired') { var pp = cur.peer; cur.state = 'idle'; AN.close(); cur.h.onClosed(e.reason, pp); }
+        else if (cur.state === 'link') retry('Lost the connection. Trying again…');
+        break;
+      case 'error':
+        if (cur.state === 'search') { cur.note = 'Wi-Fi problem: ' + esc(e.msg || ''); render(); }
+        break;
+    }
+  };
+
+  function send(obj) { return AN ? AN.send(JSON.stringify(obj)) : false; }
+
+  function search() {
+    clearTimers();
+    cur.state = 'search'; cur.found = {}; cur.peer = null;
+    AN.close();
+    cur.ip = AN.myIp() || '';
+    if (AN.setMaxPeers) AN.setMaxPeers(1);
+    AN.host(svcName(cur.game));
+    AN.discover();
+    render();
+  }
+  function retry(note) { if (!cur) return; cur.note = note; search(); }
+
+  function codeOf(ip) { var p = String(ip).split('.'); return p.length === 4 ? p[3] : ''; }
+  function joinCode(code) {
+    code = String(code).trim();
+    var ip = code;
+    if (/^\d{1,3}$/.test(code)) {
+      var mine = String(cur.ip || AN.myIp() || '').split('.');
+      if (mine.length !== 4) { cur.note = 'This phone isn\'t on Wi-Fi.'; render(); return; }
+      ip = mine.slice(0, 3).join('.') + '.' + code;
+    } else if (!/^\d+\.\d+\.\d+\.\d+$/.test(code)) { cur.note = 'Type the number your friend\'s phone shows.'; render(); return; }
+    if (codeOf(ip) === codeOf(cur.ip) && ip === cur.ip) { cur.note = 'That\'s this phone\'s own code!'; render(); return; }
+    cur.note = 'Connecting to code ' + esc(code) + '…'; render();
+    AN.joinIp(ip);
+  }
+
+  // ---------- the "Find my friend" screen ----------
+  function render() {
+    if (!cur || cur.state === 'paired') return;
+    var el = cur.el, h = '<div class="q-card net-card">';
+    if (!AN) {
+      el.innerHTML = h + '<div class="big-emoji">&#x1F4F1;&#x1F4F6;&#x1F4F1;</div><h2>Two-phone game</h2>' +
+        '<p class="q-intro">Install Ananya Games on two Android phones on the same Wi-Fi to play this together.</p></div>';
+      return;
+    }
+    if (cur.state === 'idle') {
+      h += '<div class="big-emoji">&#x1F4F1;&#x1F91D;&#x1F4F1;</div><h2>' + esc(cur.title) + '</h2>' +
+        '<p class="q-intro">' + cur.intro + '</p>' +
+        '<h3>Your name</h3><input class="net-name" maxlength="20" placeholder="Type your name" value="' + esc(me.name) + '">' +
+        '<div class="btn-row"><button class="btn net-go">&#x1F50D; Find my friend</button></div>' +
+        '<p class="net-tip">Both phones must be on the same Wi-Fi, with ' + esc(cur.title) + ' open.</p>';
+    } else {
+      var names = Object.keys(cur.found).map(function (k) { return cur.found[k]; });
+      h += '<div class="net-radar"><i></i><i></i><span>&#x1F4F1;</span></div>' +
+        (cur.state === 'link' ? '<h2>Connecting…</h2>' :
+          '<h2>Looking for your friend…</h2><p class="q-intro">Ask them to open <b>' + esc(cur.title) + '</b> and tap <b>Find my friend</b> too.</p>') +
+        (names.length ? '<div class="net-found">' + names.map(function (f) {
+          return '<button class="seg net-join" data-svc="' + esc(f.svc) + '">Play with ' + esc(f.name) + '</button>'; }).join('') + '</div>' : '') +
+        (cur.note ? '<p class="net-note">' + cur.note + '</p>' : '') +
+        '<details class="net-code"><summary>Can\'t find each other?</summary>' +
+        '<p>Your game code is <b class="net-mycode">' + esc(codeOf(cur.ip) || '?') + '</b>. Or type your friend\'s code:</p>' +
+        '<div class="net-coderow"><input class="net-codein" inputmode="numeric" maxlength="15" placeholder="Code"><button class="btn net-codego">Join</button></div></details>' +
+        '<div class="btn-row"><button class="btn alt net-cancel">Cancel</button></div>';
+    }
+    var open = el.querySelector('details.net-code') && el.querySelector('details.net-code').open;
+    var typed = el.querySelector('.net-codein') ? el.querySelector('.net-codein').value : '';
+    el.innerHTML = h + '</div>';
+    if (open) { el.querySelector('details.net-code').open = true; el.querySelector('.net-codein').value = typed; }
+  }
+
+  function onClick(e) {
+    if (!cur || cur.state === 'paired') return;
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.classList.contains('net-go')) {
+      var n = cur.el.querySelector('.net-name').value.trim();
+      if (!n) { cur.el.querySelector('.net-name').focus(); cur.el.querySelector('.net-name').classList.add('shake'); return; }
+      me.name = n.slice(0, 20); S.set('net.name', me.name); cur.note = '';
+      search();
+    } else if (b.classList.contains('net-cancel')) {
+      clearTimers(); AN.close(); cur.state = 'idle'; cur.note = ''; render();
+    } else if (b.classList.contains('net-join')) {
+      cur.note = ''; AN.join(b.getAttribute('data-svc'));
+    } else if (b.classList.contains('net-codego')) {
+      joinCode(cur.el.querySelector('.net-codein').value);
+    }
+  }
+
+  App.Net = {
+    available: !!AN,
+    me: me,
+    /* Show the Find-my-friend screen in el. h = { onPeer(peer), onMessage(msg), onClosed(reason, peer) } */
+    lobby: function (el, game, title, intro, h, autostart) {
+      if (App.Net.leaveRoom) App.Net.leaveRoom();
+      if (cur && cur.el !== el) App.Net.leave();
+      if (!cur) {
+        cur = { game: game, title: title, intro: intro, el: el, h: h, state: 'idle', peer: null, found: {}, ip: '', timers: [], note: '' };
+        el.addEventListener('click', onClick);
+      } else { cur.h = h; if (cur.state === 'paired' && AN) AN.close(); }
+      if (autostart && AN && me.name) { cur.note = ''; search(); } else { cur.state = 'idle'; render(); }
+    },
+    send: send,
+    peer: function () { return cur && cur.state === 'paired' ? cur.peer : null; },
+    /* The phone with the smaller id leads when a game needs one phone to decide something. */
+    leader: function () { return !!(cur && cur.peer && me.id < cur.peer.id); },
+    leave: function () {
+      if (!cur) return;
+      clearTimers();
+      if (cur.state === 'paired') send({ t: 'bye' });
+      if (AN) AN.close();
+      cur.el.removeEventListener('click', onClick);
+      cur = null;
+    }
+  };
+})();
+
+
+/* Game rooms: 2 to 4 phones on the same Wi-Fi (Word Tiles, Quiz Duel party, Boggle).
+   One phone taps "Start a game" and hosts; the others tap "Join a game" and pick it. Everyone talks
+   to the host, and the host passes each message on to the others, so every phone hears everything.
+   The host taps Start when everyone is in.
+
+   App.Net.room(el, game, title, intro, h, opts)
+     opts = { max: 3 }   most players, counting the host
+     h.onStart(players)            the game begins; players = [{id, name}] in join order, host first
+     h.onMessage(msg, fromId)      a game message from another phone
+     h.onLeft(player)              someone left during the game (the game goes on if 2+ remain)
+     h.onClosed(why)               this phone is no longer in the room (host left, connection lost)
+   App.Net.send(obj) sends to everyone else; App.Net.sendTo(id, obj) to one phone (host only).
+   App.Net.isHost(), App.Net.players(). */
+(function () {
+  'use strict';
+  var S = App.Store, esc = App.esc, AN = window.AndroidNet || null, me = App.Net.me;
+  var R = null;  // { el, game, title, intro, h, max, mode: idle|host|join|room|play, players:[{id,name,c}], hostId, found:{}, ip, note, conn, timers }
+
+  function svc(game) { return me.name.replace(/[~\s]+/g, ' ').trim().slice(0, 20) + '~' + game + '~' + me.id; }
+  function parse(n) { var p = String(n).split('~'); return p.length < 3 ? null : { name: p[0], game: p[1], id: p[2].slice(0, 8), svc: n }; }
+  function raw(obj) { return AN ? AN.send(JSON.stringify(obj)) : false; }
+  function rawTo(c, obj) { return AN && AN.sendTo ? AN.sendTo(c, JSON.stringify(obj)) : false; }
+  function roster() { return R.players.map(function (p) { return { id: p.id, name: p.name }; }); }
+  function codeOf(ip) { var p = String(ip).split('.'); return p.length === 4 ? p[3] : ''; }
+  function clearT() { if (R) { R.timers.forEach(clearTimeout); R.timers = []; } }
+
+  function hostRoom() {
+    clearT();
+    AN.close();
+    R.mode = 'host'; R.hostId = me.id; R.note = '';
+    R.players = [{ id: me.id, name: me.name, c: 0 }];
+    R.ip = AN.myIp() || '';
+    AN.setMaxPeers(R.max - 1);
+    AN.host(svc(R.game + '-room'));
+    render();
+  }
+  function joinRooms() {
+    clearT();
+    AN.close();
+    R.mode = 'join'; R.found = {}; R.note = ''; R.players = []; R.hostId = null;
+    R.ip = AN.myIp() || '';
+    AN.setMaxPeers(1);
+    AN.discover();
+    render();
+  }
+  function startGame() {
+    if (R.mode !== 'host' || R.players.length < 2) return;
+    R.mode = 'play';
+    if (AN.lock) AN.lock(); else AN.settle();
+    raw({ t: 'n:start', players: roster() });
+    R.h.onStart(roster());
+  }
+
+  function handle(e) {
+    switch (e.e) {
+      case 'hosting': if (R.mode === 'host') { R.ip = e.ip || R.ip; render(); } return;
+      case 'found': {
+        var f = parse(e.name);
+        if (!f || f.game !== R.game + '-room' || f.id === me.id) return;
+        R.found[f.id] = f; render(); return;
+      }
+      case 'lost': { var g = parse(e.name); if (g && R.found[g.id]) { delete R.found[g.id]; render(); } return; }
+      case 'connected':
+        if (R.mode === 'join') {
+          R.conn = e.c; R.note = 'Saying hello&hellip;'; render();
+          raw({ t: 'n:hello', game: R.game, id: me.id, name: me.name });
+          R.timers.push(setTimeout(function () { if (R && R.mode === 'join' && R.conn === e.c) { AN.close(); R.conn = null; R.note = 'That phone didn\'t answer.'; joinRooms(); } }, 7000));
+        }
+        // the host waits for the newcomer's hello
+        return;
+      case 'joinfail':
+        if (R.mode === 'join') { R.note = 'Couldn\'t reach that phone. Try again?'; render(); }
+        return;
+      case 'msg': {
+        var m; try { m = JSON.parse(e.data); } catch (x) { return; }
+        if (R.mode === 'host' || (R.mode === 'play' && R.hostId === me.id)) return hostMsg(e.c, m);
+        return guestMsg(m);
+      }
+      case 'closed':
+        if (R.hostId === me.id) {
+          var gone = null;
+          R.players = R.players.filter(function (p) { if (p.c === e.c && p.id !== me.id) { gone = p; return false; } return true; });
+          if (!gone) return;
+          raw({ t: 'n:left', id: gone.id, players: roster() });
+          if (R.mode === 'play') { R.h.onLeft(gone); if (R.players.length < 2) end('alone'); }
+          else render();
+        } else if (R.mode === 'room' || R.mode === 'play') {
+          end(e.reason === 'peer-left' ? 'host-left' : 'lost');
+        } else if (R.mode === 'join') { R.conn = null; R.note = 'That game closed.'; joinRooms(); }
+        return;
+      case 'error':
+        R.note = 'Wi-Fi problem: ' + esc(e.msg || ''); render(); return;
+    }
+  }
+
+  function hostMsg(c, m) {
+    if (m.t === 'n:hello') {
+      if (m.game !== R.game || R.mode !== 'host' || R.players.length >= R.max) {
+        rawTo(c, { t: 'n:full' }); setTimeout(function () { if (AN.drop) AN.drop(c); }, 300); return;
+      }
+      R.players = R.players.filter(function (p) { return p.id !== String(m.id); });
+      R.players.push({ id: String(m.id).slice(0, 8), name: String(m.name || 'Friend').slice(0, 20), c: c });
+      App.vibrate(40);
+      raw({ t: 'n:roster', host: me.id, players: roster() });
+      render();
+      return;
+    }
+    if (m.t === 'n:bye') return;  // the 'closed' event follows
+    var from = null; R.players.forEach(function (p) { if (p.c === c && p.id !== me.id) from = p; });
+    if (!from || R.mode !== 'play') return;
+    // pass it on to everyone else, then handle it here
+    m._f = from.id;
+    R.players.forEach(function (p) { if (p.id !== me.id && p.c !== c) rawTo(p.c, m); });
+    if (m._to && m._to !== me.id) return;
+    R.h.onMessage(m, from.id);
+  }
+
+  function guestMsg(m) {
+    if (m.t === 'n:full') { AN.close(); R.conn = null; R.note = 'That game is full or has already started.'; joinRooms(); return; }
+    if (m.t === 'n:roster') {
+      clearT();
+      if (R.mode === 'join') { R.mode = 'room'; AN.stopDiscover(); App.vibrate(40); }
+      R.hostId = String(m.host); R.players = m.players || []; render(); return;
+    }
+    if (m.t === 'n:start') { R.mode = 'play'; R.players = m.players || R.players; R.h.onStart(R.players.slice()); return; }
+    if (m.t === 'n:left') {
+      var gone = null; R.players.forEach(function (p) { if (p.id === m.id) gone = p; });
+      R.players = m.players || R.players;
+      if (R.mode === 'play' && gone) R.h.onLeft(gone); else render();
+      return;
+    }
+    if (R.mode !== 'play') return;
+    if (m._to && m._to !== me.id) return;
+    R.h.onMessage(m, m._f || R.hostId);
+  }
+
+  function end(why) {
+    if (!R) return;
+    clearT();
+    var h = R.h;
+    AN.close();
+    R.mode = 'idle'; R.players = []; R.hostId = null; R.conn = null;
+    h.onClosed(why);
+  }
+
+  // ---------- screens ----------
+  function render() {
+    if (!R || R.mode === 'play') return;
+    var el = R.el, h = '<div class="q-card net-card">';
+    if (!AN) {
+      el.innerHTML = h + '<div class="big-emoji">&#x1F4F1;&#x1F4F6;&#x1F4F1;</div><h2>' + esc(R.title) + '</h2>' +
+        '<p class="q-intro">Install Ananya Games on the other phones on the same Wi-Fi to play this together.</p></div>';
+      return;
+    }
+    var list = function () {
+      return '<div class="rm-players">' + R.players.map(function (p, i) {
+        return '<span class="rm-p' + (p.id === me.id ? ' me' : '') + '">' + (i === 0 ? '&#x1F451; ' : '') + esc(p.name) + (p.id === me.id ? ' (you)' : '') + '</span>';
+      }).join('') + '</div>';
+    };
+    if (R.mode === 'idle') {
+      h += '<div class="big-emoji">&#x1F4F1;&#x1F91D;&#x1F4F1;</div><h2>' + esc(R.title) + '</h2><p class="q-intro">' + R.intro + '</p>' +
+        '<h3>Your name</h3><input class="net-name" maxlength="20" placeholder="Type your name" value="' + esc(me.name) + '">' +
+        '<div class="btn-row"><button class="btn rm-host">&#x1F3E0; Start a game</button><button class="btn alt rm-join">&#x1F50D; Join a game</button></div>' +
+        '<p class="net-tip">One phone starts the game, the others join it. Up to ' + R.max + ' players, all on the same Wi-Fi.</p>';
+    } else if (R.mode === 'host') {
+      var n = R.players.length;
+      h += '<div class="net-radar"><i></i><i></i><span>&#x1F3E0;</span></div><h2>Your game is open!</h2>' +
+        '<p class="q-intro">Ask your friends to open <b>' + esc(R.title) + '</b> and tap <b>Join a game</b>.</p>' + list() +
+        '<div class="btn-row"><button class="btn rm-start"' + (n < 2 ? ' disabled' : '') + '>&#x25B6; Start with ' + n + ' player' + (n > 1 ? 's' : '') + '</button>' +
+        '<button class="btn alt rm-cancel">Cancel</button></div>' +
+        (n < R.max ? '<p class="net-tip">Room for ' + (R.max - n) + ' more. Your game code is <b>' + esc(codeOf(R.ip) || '?') + '</b>.</p>' : '<p class="net-tip">The game is full.</p>');
+    } else if (R.mode === 'join') {
+      var rooms = Object.keys(R.found).map(function (k) { return R.found[k]; });
+      h += '<div class="net-radar"><i></i><i></i><span>&#x1F4F1;</span></div><h2>Looking for games&hellip;</h2>' +
+        '<p class="q-intro">Ask one friend to open <b>' + esc(R.title) + '</b> and tap <b>Start a game</b>.</p>' +
+        (rooms.length ? '<div class="net-found">' + rooms.map(function (f) {
+          return '<button class="seg rm-pick" data-svc="' + esc(f.svc) + '">Join ' + esc(f.name) + '\'s game</button>'; }).join('') + '</div>' : '') +
+        (R.note ? '<p class="net-note">' + R.note + '</p>' : '') +
+        '<details class="net-code"><summary>Can\'t see the game?</summary><p>Type the game code shown on the phone that started it:</p>' +
+        '<div class="net-coderow"><input class="net-codein" inputmode="numeric" maxlength="15" placeholder="Code"><button class="btn rm-codego">Join</button></div></details>' +
+        '<div class="btn-row"><button class="btn alt rm-cancel">Cancel</button></div>';
+    } else if (R.mode === 'room') {
+      var host = R.players[0];
+      h += '<div class="big-emoji">&#x1F389;</div><h2>You\'re in!</h2>' + list() +
+        '<p class="q-intro">Waiting for <b>' + esc(host ? host.name : 'the host') + '</b> to start the game&hellip;</p>' +
+        '<div class="btn-row"><button class="btn alt rm-cancel">Leave</button></div>';
+    }
+    var det = el.querySelector('details.net-code'), open = det && det.open, typed = el.querySelector('.net-codein') ? el.querySelector('.net-codein').value : '';
+    el.innerHTML = h + '</div>';
+    if (open && el.querySelector('details.net-code')) { el.querySelector('details.net-code').open = true; el.querySelector('.net-codein').value = typed; }
+  }
+
+  function onClick(e) {
+    if (!R || R.mode === 'play') return;
+    var b = e.target.closest('button'); if (!b || b.disabled) return;
+    if (b.classList.contains('rm-host') || b.classList.contains('rm-join')) {
+      var inp = R.el.querySelector('.net-name'), n = inp.value.trim();
+      if (!n) { inp.focus(); inp.classList.add('shake'); return; }
+      me.name = n.slice(0, 20); S.set('net.name', me.name);
+      return b.classList.contains('rm-host') ? hostRoom() : joinRooms();
+    }
+    if (b.classList.contains('rm-start')) return startGame();
+    if (b.classList.contains('rm-cancel')) {
+      if (R.mode === 'room') raw({ t: 'n:bye' });
+      clearT(); AN.close(); R.mode = 'idle'; R.players = []; R.note = ''; return render();
+    }
+    if (b.classList.contains('rm-pick')) { R.note = 'Joining&hellip;'; render(); AN.join(b.getAttribute('data-svc')); return; }
+    if (b.classList.contains('rm-codego')) {
+      var code = R.el.querySelector('.net-codein').value.trim(), ip = code;
+      if (/^\d{1,3}$/.test(code)) {
+        var mine = String(R.ip || AN.myIp() || '').split('.');
+        if (mine.length !== 4) { R.note = 'This phone isn\'t on Wi-Fi.'; return render(); }
+        ip = mine.slice(0, 3).join('.') + '.' + code;
+      } else if (!/^\d+\.\d+\.\d+\.\d+$/.test(code)) { R.note = 'Type the number the other phone shows.'; return render(); }
+      R.note = 'Connecting to code ' + esc(code) + '&hellip;'; render();
+      AN.joinIp(ip);
+    }
+  }
+
+  App.Net.room = function (el, game, title, intro, h, opts) {
+    App.Net.leave();
+    App.Net.leaveRoom();
+    R = { el: el, game: game, title: title, intro: intro, h: h, max: (opts && opts.max) || 3, mode: 'idle', players: [], hostId: null, found: {}, ip: '', note: '', conn: null, timers: [] };
+    el.addEventListener('click', onClick);
+    render();
+  };
+  App.Net.roomEvent = function (e) { if (!R) return false; if (AN) handle(e); return true; };
+  App.Net.leaveRoom = function () {
+    if (!R) return;
+    clearT();
+    if (R.mode === 'room' || (R.mode === 'play' && R.hostId !== me.id)) raw({ t: 'n:bye' });
+    if (AN) AN.close();
+    R.el.removeEventListener('click', onClick);
+    R = null;
+  };
+  App.Net.inRoom = function () { return !!(R && R.mode === 'play'); };
+  App.Net.isHost = function () { return !!(R && R.hostId === me.id); };
+  App.Net.players = function () { return R ? roster() : []; };
+  var send1 = App.Net.send;
+  App.Net.send = function (obj) {
+    if (!R) return send1(obj);
+    if (R.mode !== 'play') return false;
+    if (R.hostId === me.id) { obj._f = me.id; return raw(obj); }
+    return raw(obj);   // the host passes it on
+  };
+  /* To one player. The host sends straight to them; a guest's message goes through the host. */
+  App.Net.sendTo = function (id, obj) {
+    if (!R || R.mode !== 'play') return false;
+    obj._to = id;
+    if (R.hostId === me.id) {
+      obj._f = me.id;
+      var p = null; R.players.forEach(function (x) { if (x.id === id) p = x; });
+      return p ? rawTo(p.c, obj) : false;
+    }
+    return raw(obj);
+  };
+})();
