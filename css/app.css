@@ -1108,3 +1108,10 @@ body.qn #screen-duel .net-note { color: var(--brand); }
 #screen-aggravation .tb-title { min-width: 0; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 #screen-aggravation .tb-tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-left: 0; }
 .tg-colors.six { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* friends: Same Wi-Fi or Online */
+.net-mode { display: flex; gap: 8px; margin: 10px 0 2px; }
+.net-mode .seg { flex: 1; padding: 10px 6px; border-radius: 14px; border: 2px solid var(--line); background: var(--card); font-weight: 700; font-size: 15px; color: var(--ink); }
+.net-mode .seg.on { border-color: var(--brand); background: var(--sel); color: var(--brand); }
+.net-bigcode { font-size: 34px; font-weight: 800; letter-spacing: 6px; text-align: center; margin: 2px 0 8px; color: var(--brand); font-family: ui-monospace, Menlo, Consolas, monospace; user-select: all; }
+.net-coderow .net-codein { text-transform: uppercase; letter-spacing: 3px; }

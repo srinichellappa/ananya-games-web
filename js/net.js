@@ -8,7 +8,15 @@
 (function () {
   'use strict';
   var S = App.Store, esc = App.esc;
-  var AN = window.AndroidNet || null;
+  var AN = App.netLink;   // the home Wi-Fi (AndroidNet) or online (online.js), whichever this phone has chosen
+  function online() { return App.netMode() === 'online'; }
+  function modeHtml() {
+    if (!App.netCanChoose) return '<p class="net-tip">&#x1F30D; Playing online: your friends can be anywhere, on the app or the website.</p>';
+    var m = App.netMode();
+    return '<div class="net-mode"><button class="seg net-mode-b' + (m === 'wifi' ? ' on' : '') + '" data-m="wifi">&#x1F4F6; Same Wi-Fi</button>' +
+      '<button class="seg net-mode-b' + (m === 'online' ? ' on' : '') + '" data-m="online">&#x1F30D; Online</button></div>';
+  }
+  App.netModeHtml = modeHtml;
   var me = { id: S.get('net.id', ''), name: S.get('net.name', '') };
   if (!me.id) { me.id = Math.random().toString(16).slice(2, 10); S.set('net.id', me.id); }
 
@@ -68,23 +76,27 @@
         break;
       }
       case 'joinfail':
-        if (cur.state === 'search') { cur.note = 'Couldn\'t reach that phone yet — still looking…'; render(); }
+        if (cur.state === 'search') {
+          cur.note = online() ? (e.why === 'self' ? 'That\'s this phone\'s own code!' : e.why === 'nocode' ? 'No game with that code. Check the letters and try again.' : 'Couldn\'t reach the internet.') : 'Couldn\'t reach that phone yet — still looking…';
+          if (online() && e.why !== 'self') search(cur.note); else render();
+        }
         break;
       case 'closed':
         if (cur.state === 'paired') { var pp = cur.peer; cur.state = 'idle'; AN.close(); cur.h.onClosed(e.reason, pp); }
         else if (cur.state === 'link') retry('Lost the connection. Trying again…');
         break;
       case 'error':
-        if (cur.state === 'search') { cur.note = 'Wi-Fi problem: ' + esc(e.msg || ''); render(); }
+        if (cur.state === 'search') { cur.note = (online() ? 'Connection problem: ' : 'Wi-Fi problem: ') + esc(e.msg || ''); render(); }
         break;
     }
   };
 
   function send(obj) { return AN ? AN.send(JSON.stringify(obj)) : false; }
 
-  function search() {
+  function search(keepNote) {
     clearTimers();
     cur.state = 'search'; cur.found = {}; cur.peer = null;
+    if (keepNote) cur.note = keepNote;
     AN.close();
     cur.ip = AN.myIp() || '';
     if (AN.setMaxPeers) AN.setMaxPeers(1);
@@ -94,9 +106,16 @@
   }
   function retry(note) { if (!cur) return; cur.note = note; search(); }
 
-  function codeOf(ip) { var p = String(ip).split('.'); return p.length === 4 ? p[3] : ''; }
+  function codeOf(ip) { var p = String(ip).split('.'); return p.length === 4 ? p[3] : String(ip || ''); }
   function joinCode(code) {
     code = String(code).trim();
+    if (online()) {
+      code = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (code.length !== 6) { cur.note = 'Type the 6-letter code your friend\'s screen shows.'; render(); return; }
+      if (code === cur.ip) { cur.note = 'That\'s this phone\'s own code!'; render(); return; }
+      cur.note = 'Connecting to ' + esc(code) + '…'; render();
+      AN.joinIp(code); return;
+    }
     var ip = code;
     if (/^\d{1,3}$/.test(code)) {
       var mine = String(cur.ip || AN.myIp() || '').split('.');
@@ -112,17 +131,21 @@
   function render() {
     if (!cur || cur.state === 'paired') return;
     var el = cur.el, h = '<div class="q-card net-card">';
-    if (!AN) {
-      el.innerHTML = h + '<div class="big-emoji">&#x1F4F1;&#x1F4F6;&#x1F4F1;</div><h2>Two-phone game</h2>' +
-        '<p class="q-intro">Install Ananya Games on two Android phones on the same Wi-Fi to play this together.</p></div>';
-      return;
-    }
     if (cur.state === 'idle') {
       h += '<div class="big-emoji">&#x1F4F1;&#x1F91D;&#x1F4F1;</div><h2>' + esc(cur.title) + '</h2>' +
         '<p class="q-intro">' + cur.intro + '</p>' +
         '<h3>Your name</h3><input class="net-name" maxlength="20" placeholder="Type your name" value="' + esc(me.name) + '">' +
+        modeHtml() +
         '<div class="btn-row"><button class="btn net-go">&#x1F50D; Find my friend</button></div>' +
-        '<p class="net-tip">Both phones must be on the same Wi-Fi, with ' + esc(cur.title) + ' open.</p>';
+        (online() ? '<p class="net-tip">You get a code to share, or type your friend\'s code.</p>' : '<p class="net-tip">Both phones must be on the same Wi-Fi, with ' + esc(cur.title) + ' open.</p>');
+    } else if (online()) {
+      h += '<div class="net-radar"><i></i><i></i><span>&#x1F30D;</span></div>' +
+        (cur.state === 'link' ? '<h2>Connecting…</h2>' :
+          '<h2>Playing online</h2><p class="q-intro">Your code is</p><div class="net-bigcode">' + esc(cur.ip || '…') + '</div>' +
+          '<p class="q-intro">Send it to your friend: they open <b>' + esc(cur.title) + '</b>, choose <b>Online</b> and type it in. Or type your friend\'s code:</p>' +
+          '<div class="net-coderow"><input class="net-codein" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="ABC234"><button class="btn net-codego">Join</button></div>') +
+        (cur.note ? '<p class="net-note">' + cur.note + '</p>' : '') +
+        '<div class="btn-row"><button class="btn alt net-cancel">Cancel</button></div>';
     } else {
       var names = Object.keys(cur.found).map(function (k) { return cur.found[k]; });
       h += '<div class="net-radar"><i></i><i></i><span>&#x1F4F1;</span></div>' +
@@ -139,12 +162,14 @@
     var open = el.querySelector('details.net-code') && el.querySelector('details.net-code').open;
     var typed = el.querySelector('.net-codein') ? el.querySelector('.net-codein').value : '';
     el.innerHTML = h + '</div>';
-    if (open) { el.querySelector('details.net-code').open = true; el.querySelector('.net-codein').value = typed; }
+    if (open && el.querySelector('details.net-code')) el.querySelector('details.net-code').open = true;
+    if (typed && el.querySelector('.net-codein')) el.querySelector('.net-codein').value = typed;
   }
 
   function onClick(e) {
     if (!cur || cur.state === 'paired') return;
     var b = e.target.closest('button'); if (!b) return;
+    if (b.classList.contains('net-mode-b')) { App.setNetMode(b.getAttribute('data-m')); cur.note = ''; render(); return; }
     if (b.classList.contains('net-go')) {
       var n = cur.el.querySelector('.net-name').value.trim();
       if (!n) { cur.el.querySelector('.net-name').focus(); cur.el.querySelector('.net-name').classList.add('shake'); return; }
@@ -160,7 +185,7 @@
   }
 
   App.Net = {
-    available: !!AN,
+    available: true,
     me: me,
     /* Show the Find-my-friend screen in el. h = { onPeer(peer), onMessage(msg), onClosed(reason, peer) } */
     lobby: function (el, game, title, intro, h, autostart) {
@@ -170,7 +195,7 @@
         cur = { game: game, title: title, intro: intro, el: el, h: h, state: 'idle', peer: null, found: {}, ip: '', timers: [], note: '' };
         el.addEventListener('click', onClick);
       } else { cur.h = h; if (cur.state === 'paired' && AN) AN.close(); }
-      if (autostart && AN && me.name) { cur.note = ''; search(); } else { cur.state = 'idle'; render(); }
+      if (autostart && AN && me.name && !online()) { cur.note = ''; search(); } else { cur.state = 'idle'; render(); }
     },
     send: send,
     peer: function () { return cur && cur.state === 'paired' ? cur.peer : null; },
@@ -203,7 +228,8 @@
    App.Net.isHost(), App.Net.players(). */
 (function () {
   'use strict';
-  var S = App.Store, esc = App.esc, AN = window.AndroidNet || null, me = App.Net.me;
+  var S = App.Store, esc = App.esc, AN = App.netLink, me = App.Net.me;
+  function online() { return App.netMode() === 'online'; }
   var R = null;  // { el, game, title, intro, h, max, mode: idle|host|join|room|play, players:[{id,name,c}], hostId, found:{}, ip, note, conn, timers }
 
   function svc(game) { return me.name.replace(/[~\s]+/g, ' ').trim().slice(0, 20) + '~' + game + '~' + me.id; }
@@ -211,7 +237,7 @@
   function raw(obj) { return AN ? AN.send(JSON.stringify(obj)) : false; }
   function rawTo(c, obj) { return AN && AN.sendTo ? AN.sendTo(c, JSON.stringify(obj)) : false; }
   function roster() { return R.players.map(function (p) { return { id: p.id, name: p.name }; }); }
-  function codeOf(ip) { var p = String(ip).split('.'); return p.length === 4 ? p[3] : ''; }
+  function codeOf(ip) { var p = String(ip).split('.'); return p.length === 4 ? p[3] : String(ip || ''); }
   function clearT() { if (R) { R.timers.forEach(clearTimeout); R.timers = []; } }
 
   function hostRoom() {
@@ -259,7 +285,7 @@
         // the host waits for the newcomer's hello
         return;
       case 'joinfail':
-        if (R.mode === 'join') { R.note = 'Couldn\'t reach that phone. Try again?'; render(); }
+        if (R.mode === 'join') { R.note = online() ? (e.why === 'self' ? 'That\'s your own game\'s code!' : e.why === 'nocode' ? 'No game with that code. Check the letters and try again.' : 'Couldn\'t reach the internet. Try again?') : 'Couldn\'t reach that phone. Try again?'; render(); }
         return;
       case 'msg': {
         var m; try { m = JSON.parse(e.data); } catch (x) { return; }
@@ -279,7 +305,7 @@
         } else if (R.mode === 'join') { R.conn = null; R.note = 'That game closed.'; joinRooms(); }
         return;
       case 'error':
-        R.note = 'Wi-Fi problem: ' + esc(e.msg || ''); render(); return;
+        R.note = (online() ? 'Connection problem: ' : 'Wi-Fi problem: ') + esc(e.msg || ''); render(); return;
     }
   }
 
@@ -337,11 +363,6 @@
   function render() {
     if (!R || R.mode === 'play') return;
     var el = R.el, h = '<div class="q-card net-card">';
-    if (!AN) {
-      el.innerHTML = h + '<div class="big-emoji">&#x1F4F1;&#x1F4F6;&#x1F4F1;</div><h2>' + esc(R.title) + '</h2>' +
-        '<p class="q-intro">Install Ananya Games on the other phones on the same Wi-Fi to play this together.</p></div>';
-      return;
-    }
     var list = function () {
       return '<div class="rm-players">' + R.players.map(function (p, i) {
         return '<span class="rm-p' + (p.id === me.id ? ' me' : '') + '">' + (i === 0 ? '&#x1F451; ' : '') + esc(p.name) + (p.id === me.id ? ' (you)' : '') + '</span>';
@@ -350,15 +371,23 @@
     if (R.mode === 'idle') {
       h += '<div class="big-emoji">&#x1F4F1;&#x1F91D;&#x1F4F1;</div><h2>' + esc(R.title) + '</h2><p class="q-intro">' + R.intro + '</p>' +
         '<h3>Your name</h3><input class="net-name" maxlength="20" placeholder="Type your name" value="' + esc(me.name) + '">' +
+        App.netModeHtml() +
         '<div class="btn-row"><button class="btn rm-host">&#x1F3E0; Start a game</button><button class="btn alt rm-join">&#x1F50D; Join a game</button></div>' +
-        '<p class="net-tip">One phone starts the game, the others join it. Up to ' + R.max + ' players, all on the same Wi-Fi.</p>';
+        '<p class="net-tip">One phone starts the game, the others join it. Up to ' + R.max + ' players' + (online() ? ', anywhere: on the app or the website.' : ', all on the same Wi-Fi.') + '</p>';
     } else if (R.mode === 'host') {
       var n = R.players.length;
       h += '<div class="net-radar"><i></i><i></i><span>&#x1F3E0;</span></div><h2>Your game is open!</h2>' +
-        '<p class="q-intro">Ask your friends to open <b>' + esc(R.title) + '</b> and tap <b>Join a game</b>.</p>' + list() +
+        (online() ? '<p class="q-intro">Your game code is</p><div class="net-bigcode">' + esc(R.ip || '…') + '</div><p class="q-intro">Send it to your friends: they open <b>' + esc(R.title) + '</b>' + (App.netCanChoose ? ', choose <b>Online</b>' : '') + ', tap <b>Join a game</b> and type it in.</p>'
+          : '<p class="q-intro">Ask your friends to open <b>' + esc(R.title) + '</b> and tap <b>Join a game</b>.</p>') + list() +
         '<div class="btn-row"><button class="btn rm-start"' + (n < 2 ? ' disabled' : '') + '>&#x25B6; Start with ' + n + ' player' + (n > 1 ? 's' : '') + '</button>' +
         '<button class="btn alt rm-cancel">Cancel</button></div>' +
-        (n < R.max ? '<p class="net-tip">Room for ' + (R.max - n) + ' more. Your game code is <b>' + esc(codeOf(R.ip) || '?') + '</b>.</p>' : '<p class="net-tip">The game is full.</p>');
+        (n < R.max ? '<p class="net-tip">Room for ' + (R.max - n) + ' more.' + (online() ? '' : ' Your game code is <b>' + esc(codeOf(R.ip) || '?') + '</b>.') + '</p>' : '<p class="net-tip">The game is full.</p>');
+    } else if (R.mode === 'join' && online()) {
+      h += '<div class="big-emoji">&#x1F30D;</div><h2>Join an online game</h2>' +
+        '<p class="q-intro">Type the 6-letter code from the phone that started the game:</p>' +
+        '<div class="net-coderow"><input class="net-codein" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="ABC234"><button class="btn rm-codego">Join</button></div>' +
+        (R.note ? '<p class="net-note">' + R.note + '</p>' : '') +
+        '<div class="btn-row"><button class="btn alt rm-cancel">Cancel</button></div>';
     } else if (R.mode === 'join') {
       var rooms = Object.keys(R.found).map(function (k) { return R.found[k]; });
       h += '<div class="net-radar"><i></i><i></i><span>&#x1F4F1;</span></div><h2>Looking for games&hellip;</h2>' +
@@ -377,12 +406,14 @@
     }
     var det = el.querySelector('details.net-code'), open = det && det.open, typed = el.querySelector('.net-codein') ? el.querySelector('.net-codein').value : '';
     el.innerHTML = h + '</div>';
-    if (open && el.querySelector('details.net-code')) { el.querySelector('details.net-code').open = true; el.querySelector('.net-codein').value = typed; }
+    if (open && el.querySelector('details.net-code')) el.querySelector('details.net-code').open = true;
+    if (typed && el.querySelector('.net-codein')) el.querySelector('.net-codein').value = typed;
   }
 
   function onClick(e) {
     if (!R || R.mode === 'play') return;
     var b = e.target.closest('button'); if (!b || b.disabled) return;
+    if (b.classList.contains('net-mode-b')) { App.setNetMode(b.getAttribute('data-m')); R.note = ''; return render(); }
     if (b.classList.contains('rm-host') || b.classList.contains('rm-join')) {
       var inp = R.el.querySelector('.net-name'), n = inp.value.trim();
       if (!n) { inp.focus(); inp.classList.add('shake'); return; }
@@ -397,6 +428,12 @@
     if (b.classList.contains('rm-pick')) { R.note = 'Joining&hellip;'; render(); AN.join(b.getAttribute('data-svc')); return; }
     if (b.classList.contains('rm-codego')) {
       var code = R.el.querySelector('.net-codein').value.trim(), ip = code;
+      if (online()) {
+        code = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (code.length !== 6) { R.note = 'Type the 6-letter code the other screen shows.'; return render(); }
+        R.note = 'Joining ' + esc(code) + '&hellip;'; render();
+        AN.joinIp(code); return;
+      }
       if (/^\d{1,3}$/.test(code)) {
         var mine = String(R.ip || AN.myIp() || '').split('.');
         if (mine.length !== 4) { R.note = 'This phone isn\'t on Wi-Fi.'; return render(); }
@@ -414,7 +451,7 @@
     el.addEventListener('click', onClick);
     render();
   };
-  App.Net.roomEvent = function (e) { if (!R) return false; if (AN) handle(e); return true; };
+  App.Net.roomEvent = function (e) { if (!R) return false; handle(e); return true; };
   App.Net.leaveRoom = function () {
     if (!R) return;
     clearT();

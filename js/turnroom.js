@@ -41,7 +41,7 @@
         '<div class="btn-row"><button class="btn tg-bots" data-n="1">' + (MAX > 2 ? '1 computer' : 'Play') + '</button>' +
         [2, 3, 4, 5].filter(function (n) { return n < MAX; }).map(function (n) { return '<button class="btn tg-bots" data-n="' + n + '">' + n + '</button>'; }).join('') + '</div></div>';
       App.Net.room(netEl, cfg.id, cfg.title + ' with friends',
-        'Play ' + cfg.title + ' together on ' + (MAX > 2 ? '2 to 4 phones' : 'two phones') + ' on the same Wi-Fi. One phone starts the game and ' + (MAX > 2 ? 'the others join.' : 'the other joins.'),
+        'Play ' + cfg.title + ' together on ' + (MAX > 2 ? '2 to 4 phones' : 'two phones') + ' on the same Wi-Fi or online. One phone starts the game and ' + (MAX > 2 ? 'the others join.' : 'the other joins.'),
         { onStart: roomStart, onMessage: roomMsg, onLeft: roomLeft, onClosed: roomClosed }, { max: MAX });
     }
     // ---- settings on the start screen (saved on this phone; the host's are used for the game)
