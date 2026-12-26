@@ -966,8 +966,7 @@
     if (G.t % 60 < 44) ctx.fillText('Tap to Play Again', VW / 2, 104);
     HEROES.forEach(function (hh, i) {
       var col = i % 8, row = Math.floor(i / 8), x = 25 + col * 50, y = 130 + row * 78;
-      var bob = -Math.abs(Math.sin(G.t * 0.12 + i * 0.7)) * 5;
-      drawFriend(hh.id, x - 12, y, 1, bob);
+      drawFriend(hh.id, x - 12, y, 1, 0);
       ctx.fillStyle = '#191e28'; ctx.font = 'bold 9px system-ui'; ctx.textAlign = 'center'; ctx.fillText(shortName(hh.id), x, y + 46);
     });
     // the Muscat taxi
@@ -976,7 +975,6 @@
     ctx.fillStyle = '#fff'; roundRect(tx + 40, ty - 12, 40, 12, 3); ctx.fill();
     ctx.fillStyle = '#1e1e1e'; ctx.font = 'bold 11px system-ui'; ctx.textAlign = 'center'; ctx.fillText('MUSCAT TAXI', tx + 60, ty + 30);
     circle(tx + 26, ty + 52, 10, '#2a2e34'); circle(tx + 94, ty + 52, 10, '#2a2e34');
-    for (var c = 0; c < 18; c++) { var fx = (c * 53 + G.t * 1.3) % VW, fy = (c * 37 + G.t * (1 + c % 3)) % 300; ctx.fillStyle = ['#ff5a6e', '#ffd23f', '#00c8a0', '#5a8aff'][c % 4]; ctx.fillRect(fx, fy, 5, 5); }
   }
 
   function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
