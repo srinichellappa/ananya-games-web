@@ -145,6 +145,14 @@
         <div class="gc-icon gc-aggravation"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#e9b673"/><path d="M50 14 L81 32 L81 68 L50 86 L19 68 L19 32Z" fill="#d9a35f" stroke="#9c6a2f" stroke-width="3"/><g fill="#5b3a17"><circle cx="50" cy="26" r="3"/><circle cx="64" cy="34" r="3"/><circle cx="72" cy="50" r="3"/><circle cx="64" cy="66" r="3"/><circle cx="36" cy="66" r="3"/><circle cx="28" cy="50" r="3"/><circle cx="36" cy="34" r="3"/><circle cx="50" cy="50" r="5"/></g><path d="M50 43 l2.1 4.6 5 .6-3.7 3.4 1 5-4.4-2.5-4.4 2.5 1-5-3.7-3.4 5-.6z" fill="#ffd23f"/><circle cx="50" cy="74" r="6" fill="#e5484d"/><circle cx="72" cy="50" r="6" fill="#2f7fd8"/><circle cx="36" cy="34" r="6" fill="#2bb673"/><circle cx="48" cy="72" r="2" fill="#fff" opacity=".7"/><circle cx="70" cy="48" r="2" fill="#fff" opacity=".7"/><circle cx="34" cy="32" r="2" fill="#fff" opacity=".7"/></svg></div>
         <div class="gc-text"><b>Aggravation</b><small id="home-aggravation-sub">Marbles, stars and shortcuts</small></div>
       </button>
+      <button class="game-card" data-go="abalone">
+        <div class="gc-icon"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#16324b"/><path d="M28 13H72L94 50L72 87H28L6 50Z" fill="#15605c"/><g fill="white"><circle cx="31" cy="50" r="10"/><circle cx="53" cy="50" r="10"/></g><circle cx="75" cy="50" r="10" fill="#142138"/></svg></div>
+        <div class="gc-text"><b>Abalone</b><small id="home-abalone-sub"></small></div>
+      </button>
+      <button class="game-card" data-go="tightrope">
+        <div class="gc-icon"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#16324b"/><path d="M17 20L85 57L30 88ZM12 59L74 15L71 89Z" fill="none" stroke="#54dfbf" stroke-width="5"/><circle cx="47" cy="39" r="14" fill="#ffd05a"/><circle cx="69" cy="67" r="13" fill="#fc596d"/></svg></div>
+        <div class="gc-text"><b>Tightrope</b><small id="home-tightrope-sub"></small></div>
+      </button>
       <button class="game-card c-ttt" data-go="ttt">
         <div class="gc-icon gc-ttt"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff3d1"/><path d="M39 18V82M61 18V82M18 39H82M18 61H82" stroke="#6b5a8e" stroke-width="4" stroke-linecap="round"/><path d="M22 22L33 33M33 22L22 33M45 45L56 56M56 45L45 56M67 67L78 78M78 67L67 78" stroke="#e5484d" stroke-width="5" stroke-linecap="round"/><g fill="none" stroke="#2f7fd8" stroke-width="5"><circle cx="72" cy="28" r="6.5"/><circle cx="28" cy="72" r="6.5"/></g></svg></div>
         <div class="gc-text"><b>Tic-Tac-Toe</b><small id="home-ttt-sub">Three in a row</small></div>
@@ -565,6 +573,20 @@
 </section>
 
 <!-- ============ TIC-TAC-TOE ============ -->
+<section id="screen-abalone" class="screen">
+  <div class="topbar"><button class="tb-btn" data-back>‹</button>
+    <div class="tb-title">Abalone <span class="tb-tag" id="abalone-tag"></span></div>
+    <button class="tb-btn" id="abalone-help" title="How to play">?</button>
+  </div>
+  <div class="q-body" id="abalone-body"></div>
+</section>
+<section id="screen-tightrope" class="screen">
+  <div class="topbar"><button class="tb-btn" data-back>‹</button>
+    <div class="tb-title">Tightrope <span class="tb-tag" id="tightrope-tag"></span></div>
+    <button class="tb-btn" id="tightrope-help" title="How to play">?</button>
+  </div>
+  <div class="q-body" id="tightrope-body"></div>
+</section>
 <section id="screen-ttt" class="screen">
   <div class="topbar">
     <button class="tb-btn" data-back>&#x2039;</button>
@@ -642,6 +664,7 @@
 <script src="js/ludo.js"></script>
 <script src="js/aggravation.js"></script>
 <script src="js/tictactoe.js"></script>
+<script src="js/marbles.js"></script>
 <script src="js/knock.js"></script>
 </body>
 </html>
