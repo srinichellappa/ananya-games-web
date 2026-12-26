@@ -26,9 +26,25 @@
 
   function emit(e) { setTimeout(function () { if (window.__netEvent) window.__netEvent(JSON.stringify(e)); }, 0); }
   function url(path) { return DB + '/' + path + '.json'; }
+  // A string POST uses the browser's default text/plain content type. The body
+  // is still JSON. Avoid an OPTIONS round trip on a cold mailbox URL.
+  var jsonOnly = false;
   function req(method, path, body) {
-    return fetch(url(path), { method: method, body: body === undefined ? undefined : JSON.stringify(body), headers: body === undefined ? undefined : { 'Content-Type': 'application/json' } })
-      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+    var simple = method === 'POST' && !jsonOnly;
+    var opts = { method: method };
+    if (body !== undefined) {
+      opts.body = JSON.stringify(body);
+      if (!simple) opts.headers = { 'Content-Type': 'application/json' };
+    }
+    return fetch(url(path), opts).then(function (r) {
+      // Retry only an explicit rejection, never an ambiguous network failure.
+      if (simple && (r.status === 415 || r.status === 400)) {
+        jsonOnly = true;
+        return req(method, path, body);
+      }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
   }
   function fail(why) { emit({ e: 'error', msg: why || 'No internet connection' }); }
   function awake(on) { try { if (window.AndroidNet && window.AndroidNet.awake) window.AndroidNet.awake(on); } catch (x) { } }
@@ -41,13 +57,26 @@
     if (!L || typeof EventSource === 'undefined') return;
     var es = new EventSource(url('rooms/' + L.code + '/box/' + myId));
     L.es = es; L.seen = {};
+    // Deliver immediately. Only cleanup waits, so a burst of moves costs
+    // one PATCH. Capture this room's path even if another game opens.
+    var box = 'rooms/' + L.code + '/box/' + myId;
+    var pending = Object.create(null), timer;
+    function flush() {
+      clearTimeout(timer);
+      timer = null;
+      var batch = pending;
+      pending = Object.create(null);
+      if (Object.keys(batch).length) req('PATCH', box, batch).catch(function () {});
+    }
+    L.flush = flush;
     function take(obj) {
       if (!obj) return;
       Object.keys(obj).sort().forEach(function (k) {
         if (!L || L.es !== es || L.seen[k] || !obj[k]) return;
         L.seen[k] = 1;
+        pending[k] = null;
+        if (!timer) timer = setTimeout(flush, 350);
         handle(obj[k]);
-        if (L) req('DELETE', 'rooms/' + L.code + '/box/' + myId + '/' + k).catch(function () { });
       });
     }
     function onData(ev) {
@@ -108,6 +137,7 @@
     if (!L) return;
     var o = L; L = null;
     if (o.es) o.es.close();
+    if (o.flush) o.flush();
     clearInterval(o.beat); clearInterval(o.check);
     if (!quiet) {
       if (o.role === 'host') {
