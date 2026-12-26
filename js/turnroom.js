@@ -33,7 +33,32 @@
 
     function clearT() { timers.forEach(clearTimeout); timers = []; }
     function isHost() { return mode === 'solo' || App.Net.isHost(); }
+    // Guest feedback only. The host remains the sole source of dice values.
+    var pending = null;
+    function clearRoll() {
+      if (!pending) return;
+      clearTimeout(pending.timer);
+      pending.button.disabled = false;
+      pending.button.innerHTML = pending.label;
+      pending.box.innerHTML = pending.face;
+      pending = null;
+    }
+    function waitRoll() {
+      var button = playEl.querySelector('.tg-roll'), box = playEl.querySelector('.tg-dicebox');
+      if (!button || !box) return;
+      pending = { button: button, box: box, label: button.innerHTML, face: box.innerHTML };
+      button.disabled = true;
+      button.textContent = 'Rolling…';
+      if (!box.firstChild) box.innerHTML = App.diceHtml(0, true);
+      box.firstChild.classList.add('spin');
+      pending.timer = setTimeout(function () {
+        clearRoll();
+        if (st) render();
+        cfg.tag.textContent = 'Slow connection · retry';
+      }, 6000);
+    }
     function home() {
+      clearRoll();
       clearT(); st = null; mode = null;
       cfg.tag.textContent = cfg.tagText || '2–4 players';
       playEl.style.display = 'none'; pickEl.style.display = 'none'; topEl.style.display = ''; netEl.style.display = '';
@@ -153,10 +178,14 @@
         if (a.type === 'end') { if (isHost()) apply(meIdx, a); return; }   // the host ends the game early
         if (a.type !== 'again' && st.ps[st.turn].id !== me.id) return;
         if (isHost()) apply(a.type === 'again' ? st.turn : meIdx, a);
-        else App.Net.send({ t: 'tg-act', a: a });
+        else {
+          if (pending) return;
+          if (a.type === 'roll') waitRoll();
+          App.Net.send({ t: 'tg-act', a: a, seq: st.seq });
+        }
       },
       leave: function () { App.Net.leaveRoom(); home(); },
-      isHost: isHost
+      rolling: function () { return !!pending; }, isHost: isHost
     };
 
     function solo(n) {
@@ -171,12 +200,16 @@
       else { topEl.style.display = 'none'; netEl.style.display = 'none'; }   // the host's first state arrives next
     }
     function roomMsg(m, fromId) {
-      if (m.t === 'tg-st' && !App.Net.isHost()) { if (!st || m.st.seq >= st.seq || m.st.seq === 1) { st = m.st; show(); } return; }
+      if (m.t === 'tg-st' && !App.Net.isHost()) { if (!st || m.st.seq >= st.seq || m.st.seq === 1) { clearRoll(); st = m.st; show(); } return; }
       if (m.t === 'tg-act' && App.Net.isHost() && st) {
         var pi = -1; st.ps.forEach(function (p, i) { if (p.id === fromId) pi = i; });
         if (pi < 0) return;
         if (st.setup) { if (m.a.type === 'color') choose(fromId, m.a.c); return; }
         if (m.a.type === 'end') return;
+        if (m.a.type === 'roll' && m.seq != null && m.seq !== st.seq) {
+          App.Net.sendTo(fromId, { t: 'tg-st', st: st });
+          return;
+        }
         if (m.a.type === 'again' || pi === st.turn) apply(pi, m.a);
       }
     }
@@ -214,7 +247,7 @@
     });
     return {
       show: function () { if (!st && !App.Net.inRoom()) home(); },
-      hide: function () { clearT(); App.Net.leaveRoom(); st = null; mode = null; },
+      hide: function () { clearRoll(); clearT(); App.Net.leaveRoom(); st = null; mode = null; },
       state: function () { return st; }, solo: solo, act: api.act, rules: cfg
     };
   };

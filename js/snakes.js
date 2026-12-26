@@ -147,7 +147,7 @@
   function canRoll() { return !!cur && cur.turn === meI && !cur.over && !anim; }
   function stopSpin() { if (spin) { clearInterval(spin.tick); clearTimeout(spin.end); spin = null; } }
   function startSpin() {
-    if (spin || !canRoll()) return;
+    if (spin || api.rolling() || !canRoll()) return;
     var face = 0, box = el.querySelector('.tg-dicebox');
     function turn() {
       if (!canRoll()) { stopSpin(); if (cur) ui(); return; }
@@ -162,7 +162,13 @@
   }
   function letGo() {
     if (!spin || spin.end) return;
-    spin.end = setTimeout(function () { stopSpin(); if (canRoll()) api.act({ type: 'roll' }); else if (cur) ui(); }, Math.max(0, 500 - (Date.now() - spin.t0)));
+    if (!api.isHost()) {
+      stopSpin();
+      if (cur) ui();
+      if (canRoll()) api.act({ type: 'roll' });
+      return;
+    }
+    spin.end = setTimeout(function () { stopSpin(); if (canRoll()) api.act({ type: 'roll' }); else if (cur) ui(); }, Math.max(0, 220 - (Date.now() - spin.t0)));
   }
   function holdToRoll(root) {
     [root.querySelector('.tg-roll'), root.querySelector('.tg-dicebox')].forEach(function (b) {
