@@ -324,9 +324,16 @@
     if (m.t === 'n:bye') return;  // the 'closed' event follows
     var from = null; R.players.forEach(function (p) { if (p.c === c && p.id !== me.id) from = p; });
     if (!from || R.mode !== 'play') return;
-    // pass it on to everyone else, then handle it here
     m._f = from.id;
-    R.players.forEach(function (p) { if (p.id !== me.id && p.c !== c) rawTo(p.c, m); });
+    // Only the host applies these actions. Other players receive the resulting
+    // board, never needing the original command ahead of the confirmed state.
+    var hostAction = online() && (m.t === 'tg-act' ||
+      (R.game === 'wordtiles' && m.t === 'move'));
+    if (!hostAction) {
+      R.players.forEach(function (p) {
+        if (p.id !== me.id && p.c !== c && (!m._to || p.id === m._to || !online())) rawTo(p.c, m);
+      });
+    }
     if (m._to && m._to !== me.id) return;
     R.h.onMessage(m, from.id);
   }
