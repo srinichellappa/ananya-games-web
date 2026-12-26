@@ -24,14 +24,22 @@
   var L = null;   // { code, role: 'host'|'guest', peers: {id: c}, ids: {c: id}, nextC, hostId, es, seen, beat, check, max, locked }
   var maxPeers = 3;
 
-  function emit(e) { setTimeout(function () { if (window.__netEvent) window.__netEvent(JSON.stringify(e)); }, 0); }
+  // Keep all relay events FIFO, including connection events before the first move.
+  // Microtasks run before the next paint, without a timer per event.
+  function emit(e) {
+    Promise.resolve().then(function () {
+      if (window.__netEvent) window.__netEvent(JSON.stringify(e));
+    });
+  }
   function url(path) { return DB + '/' + path + '.json'; }
   // A string POST uses the browser's default text/plain content type. The body
   // is still JSON. Avoid an OPTIONS round trip on a cold mailbox URL.
   var jsonOnly = false;
   function req(method, path, body) {
     var simple = method === 'POST' && !jsonOnly;
-    var opts = { method: method };
+    // Request priority is a hint. Older WebViews ignore it.
+    var opts = { method: method, priority: method === 'POST' ? 'high' :
+      (method === 'PATCH' || method === 'DELETE' || path.indexOf('/alive') >= 0 ? 'low' : 'auto') };
     if (body !== undefined) {
       opts.body = JSON.stringify(body);
       if (!simple) opts.headers = { 'Content-Type': 'application/json' };
