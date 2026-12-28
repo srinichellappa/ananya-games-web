@@ -47,15 +47,25 @@
       b.addEventListener('click',function(){tap(i);});
       grid.appendChild(b);
     });
-    status.textContent=state.won?'🏆 You win! One marble in the center.':state.done?(state.count===1?'One marble left! Try again to finish in the center.':'No more moves. '+state.count+' marbles left — undo or restart!'):(message || (selected>=0?'Tap a glowing empty hole to jump.':'Choose a marble to jump.'));
+    status.textContent=state.won?'🏆 You win! One marble in the center.':state.done?(state.count===1?'One marble left! Try again to finish in the center.':'No more moves. '+state.count+' marbles left — undo or restart!'):(message || (selected>=0?'Choose a glowing empty hole to jump.':'Tap a marble. If it has one possible jump, it moves automatically.'));
     if(focus!==undefined){var target=grid.querySelector('[data-hole="'+focus+'"]');if(target&&!target.disabled)target.focus({preventScroll:true});}
   }
   function tap(i) {
     if(result(board).done)return;
-    if(board[i]===1){selected=selected===i?-1:i;render(selected>=0&&!destinations(board,i).length?'That marble has no available jump. Try another.':null,i);return;}
-    var next=jump(board,selected,i);
-    if(!next){render('Jump over exactly one adjacent marble, horizontally or vertically.',i);return;}
-    history.push(board);board=next;selected=-1;render(null,i);
+    if(board[i]===1){
+      var options=destinations(board,i);
+      if(options.length===1){commitJump(i,options[0]);return;}
+      selected=selected===i?-1:i;
+      render(selected>=0&&!options.length?'That marble has no available jump. Try another.':null,i);
+      return;
+    }
+    if(!commitJump(selected,i))render('Jump over exactly one adjacent marble, horizontally or vertically.',i);
+  }
+  function commitJump(from,to){
+    var next=jump(board,from,to);
+    if(!next)return false;
+    history.push(board);board=next;selected=-1;render(null,to);
+    return true;
   }
   undo.addEventListener('click',function(){if(history.length){board=history.pop();selected=-1;render('Last jump undone.');}});
   document.getElementById('bv-restart').addEventListener('click',function(){board=initial();history=[];selected=-1;render();});
