@@ -11,26 +11,98 @@ const app=document.querySelector('#app'),colors=['#e5484d','#2f7fd8','#2bb673','
 const rand=m=>Math.floor(Math.random()*m),sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const games=[['ker','🟠','KerPlunk · Trick Sticks','Pull carefully. Fewest marbles wins!'],['ket','🎲','Kettii','Race three pieces to the center.']];
 
-let sharedNames=null;window.addEventListener('message',e=>{if(e.source===parent&&parent!==window&&e.data&&e.data.type==='ag-player-names'&&Array.isArray(e.data.names)){sharedNames=e.data.names.map(v=>typeof v==='string'?v.slice(0,20):'')}});
-function playerName(i){if(i!==0)return 'Player '+(i+1);if(sharedNames)return sharedNames[0]||'Player 1';try{if(parent!==window&&parent.App)return parent.App.playerName(0)}catch(e){}try{let v=JSON.parse(localStorage.getItem('ag.net.name')||'""');if(v)return String(v).slice(0,20)}catch(e){}return 'Player 1'}
+let sharedNames=null, remoteNames=null;window.addEventListener('message',e=>{if(e.source===parent&&parent!==window&&e.data&&e.data.type==='ag-player-names'&&Array.isArray(e.data.names)){sharedNames=e.data.names.map(v=>typeof v==='string'?v.slice(0,20):'')}});
+function playerName(i){if(remoteNames)return remoteNames[i]||'Player '+(i+1);if(i!==0)return 'Player '+(i+1);if(sharedNames)return sharedNames[0]||'Player 1';try{if(parent!==window&&parent.App)return parent.App.playerName(0)}catch(e){}try{let v=JSON.parse(localStorage.getItem('ag.net.name')||'""');if(v)return String(v).slice(0,20)}catch(e){}return 'Player 1'}
 function nameHTML(i){return playerName(i).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function icon(g,extra=''){const colors=['#e5484d','#2f7fd8','#2bb673','#f5b800'];if(g==='ker')return '<span class="gc-icon gc-ker '+extra+'"><span class="icon-cup">'+Array.from({length:9},(_,i)=>'<i style="--c:'+colors[i%4]+'"></i>').join('')+Array.from({length:5},(_,i)=>'<em style="--c:'+colors[i%4]+';--y:'+(49+i*9)+'%;--r:'+((i%2?1:-1)*13)+'deg"></em>').join('')+'</span></span>';return '<span class="gc-icon gc-ket '+extra+'"><span class="icon-track">'+Array.from({length:12},(_,i)=>'<i style="left:'+(50+38*Math.cos(i*Math.PI/6))+'%;top:'+(50+38*Math.sin(i*Math.PI/6))+'%;--c:'+(i%3===0?colors[i/3]:'#ddc48d')+'"></i>').join('')+'<b>★</b></span></span>'}
 function home(){session++;game='';let pick=games[Math.floor(Date.now()/86400000)%2],hour=new Date().getHours();app.innerHTML='<header class="home-head"><div class="hh-text"><div class="home-hello">Hello,</div><h1>Let’s play!</h1><p class="home-sub">What shall we play today?</p></div><div class="hh-sky" aria-hidden="true">'+(hour>=6&&hour<18?'☀️':'🌙')+'</div></header><button class="home-pick" onclick="setup(\''+pick[0]+'\')"><span class="hp-text"><small>⭐ Today’s pick</small><b>'+pick[2]+'</b><span class="hp-play">Play ▶</span></span><span class="hp-icon">'+icon(pick[0])+'</span></button><section class="home-shelf"><h2 class="home-sec">📱🤝📱 Play with a friend</h2><div class="home-cards">'+games.map(card).join('')+'</div><p class="mode-note">2–4 players · Share one screen</p></section>'}
 function card(g){return '<button class="game-card" aria-label="Play '+g[2]+'" onclick="setup(\''+g[0]+'\')">'+icon(g[0])+'<span class="gc-text">'+(g[0]==='ker'?'Trick Sticks':g[2])+'</span></button>'}
 function topbar(title,tag=''){return '<div class="topbar"><button class="tb-btn" aria-label="Back to games" onclick="home()">‹</button><div class="tb-title">'+title+'</div>'+(tag?'<span class="tb-tag">'+tag+'</span>':'')+'</div>'}
 function setup(g){session++;game=g;app.innerHTML=topbar(games.find(x=>x[0]===g)[2])+'<section class="card">'+icon(g,'setup-icon')+'<h2 style="text-align:center">Play with a friend</h2><p class="setup-intro">'+games.find(x=>x[0]===g)[3]+'</p><h3>How many players?</h3><div class="choice-grid">'+[2,3,4].map(i=>'<button class="choice" onclick="start('+i+')"><strong>'+i+'</strong>Players</button>').join('')+'</div><p class="setup-intro">'+(g==='ker'?'Tap a stick to pull it. Marbles that fall go into your numbered tray. The fewest marbles wins!':'Roll two dice. Use a six to leave your base, then use each die to move a piece. Reach home by exact roll. First to bring all three pieces home wins!')+'</p></section>'}
-function start(count){session++;n=count;turn=0;busy=false;finished=false;scores=Array(n).fill(0);if(game==='ker'){sticks=Array.from({length:24},(_,i)=>({id:i,y:141+Math.floor(i/3)*25,x:2+(i%3)*32.6,a:[-9,0,9][i%3],c:marbleColors[i%5],out:false}));balls=Array.from({length:30},(_,i)=>({id:i,x:13+(i%7)*11,y:20+Math.floor(i/7)*23,c:marbleColors[rand(5)],support:[] ,out:false}));for(const b of balls){let ids=sticks.map(s=>s.id);for(let j=0,count=2+rand(3);j<count;j++)b.support.push(ids.splice(rand(ids.length),1)[0]);}renderKer(nameHTML(0)+': choose a stick!')}else{pieces=Array.from({length:n},()=>[-1,-1,-1]);dice=[];selected=0;renderKet(nameHTML(0)+': roll both dice!')}}
-function header(title,metric){return topbar(title,n+' players')+'<div class="scores">'+scores.map((s,i)=>'<div class="score '+(turn===i?'active':'')+'" style="--c:'+colors[i]+'"><small>'+nameHTML(i)+'</small><strong>'+s+'</strong><small>'+metric+'</small></div>').join('')+'</div>'}
-function renderKer(msg){app.innerHTML=header('Trick Sticks','marbles')+'<div class="status" role="status">'+msg+'</div><div class="tower">'+balls.filter(b=>!b.out).map(b=>'<span class="marble" id="m'+b.id+'" style="left:'+b.x+'%;top:'+b.y+'px;--c:'+b.c+'"></span>').join('')+sticks.filter(s=>!s.out).map(s=>'<button aria-label="Pull stick '+(s.id+1)+'" class="stick" id="s'+s.id+'" style="left:'+s.x+'%;top:'+s.y+'px;--a:'+s.a+'deg;--c:'+s.c+'" onclick="pull('+s.id+')" '+(busy||finished?'disabled':'')+'></button>').join('')+'</div><div class="trays">'+scores.map((s,i)=>'<div class="tray '+(turn===i?'active':'')+'" id="tray'+i+'" style="--c:'+colors[i]+'">Tray '+(i+1)+' · '+nameHTML(i)+'<strong>● '+s+'</strong></div>').join('')+'</div><p><small>'+balls.filter(b=>!b.out).length+' marbles left · Touch a stick to commit to pulling it.</small></p>'+(finished?'<button onclick="start(n)">Play again</button>':'')}
-async function pull(id){if(busy||finished||game!=='ker')return;let s=sticks[id];if(s.out)return;busy=true;let token=session;s.out=true;document.querySelectorAll('.stick').forEach(x=>x.disabled=true);document.querySelector('#s'+id).classList.add('pulled');let drops=balls.filter(b=>!b.out&&b.support.every(i=>sticks[i].out));await sleep(350);if(token!==session)return;let tray=document.querySelector('#tray'+turn).getBoundingClientRect();for(const b of drops){let el=document.querySelector('#m'+b.id),r=el.getBoundingClientRect();el.style.transform='translate('+(tray.left+tray.width/2-r.left-10)+'px,'+(tray.top+25-r.top)+'px)';el.style.opacity='.25';b.out=true;}await sleep(700);if(token!==session)return;scores[turn]+=drops.length;let msg=nameHTML(turn)+' collected '+drops.length+' marble'+(drops.length===1?'':'s')+'. ';if(balls.every(b=>b.out)){finished=true;let min=Math.min(...scores),w=scores.map((v,i)=>v===min?nameHTML(i):'').filter(Boolean);msg+='🏆 '+w.join(' & ')+' win'+(w.length===1?'s':'')+' with '+min+' marbles!'}else{turn=(turn+1)%n;msg+=nameHTML(turn)+': your turn!'}busy=false;renderKer(msg)}
+function start(count){if(online)return sendAction('again');session++;n=count;turn=0;busy=false;finished=false;scores=Array(n).fill(0);if(game==='ker'){sticks=Array.from({length:24},(_,i)=>({id:i,y:141+Math.floor(i/3)*25,x:2+(i%3)*32.6,a:[-9,0,9][i%3],c:marbleColors[i%5],out:false}));balls=Array.from({length:30},(_,i)=>({id:i,x:13+(i%7)*11,y:20+Math.floor(i/7)*23,c:marbleColors[rand(5)],support:[] ,out:false}));for(const b of balls){let ids=sticks.map(s=>s.id);for(let j=0,count=2+rand(3);j<count;j++)b.support.push(ids.splice(rand(ids.length),1)[0]);}renderKer(nameHTML(0)+': choose a stick!')}else{pieces=Array.from({length:n},()=>[-1,-1,-1]);dice=[];selected=0;renderKet(nameHTML(0)+': roll both dice!')}}
+function header(title,metric){return topbar(title,n+' players'+(online?' · Online':''))+'<div class="scores">'+scores.map((s,i)=>'<div class="score '+(turn===i?'active':'')+'" style="--c:'+colors[i]+'"><small>'+nameHTML(i)+'</small><strong>'+s+'</strong><small>'+metric+'</small></div>').join('')+'</div>'}
+function renderKer(msg){app.innerHTML=header('Trick Sticks','marbles')+'<div class="status" role="status">'+msg+'</div><div class="tower">'+balls.filter(b=>!b.out).map(b=>'<span class="marble" id="m'+b.id+'" style="left:'+b.x+'%;top:'+b.y+'px;--c:'+b.c+'"></span>').join('')+sticks.filter(s=>!s.out).map(s=>'<button aria-label="Pull stick '+(s.id+1)+'" class="stick" id="s'+s.id+'" style="left:'+s.x+'%;top:'+s.y+'px;--a:'+s.a+'deg;--c:'+s.c+'" onclick="pull('+s.id+')" '+(busy||finished||!canAct()?'disabled':'')+'></button>').join('')+'</div><div class="trays">'+scores.map((s,i)=>'<div class="tray '+(turn===i?'active':'')+'" id="tray'+i+'" style="--c:'+colors[i]+'">Tray '+(i+1)+' · '+nameHTML(i)+'<strong>● '+s+'</strong></div>').join('')+'</div><p><small>'+balls.filter(b=>!b.out).length+' marbles left · Touch a stick to commit to pulling it.</small></p>'+againHTML()}
+async function pull(id){if(online)return sendAction('pull',{id});if(busy||finished||game!=='ker')return;let s=sticks[id];if(s.out)return;busy=true;let token=session;s.out=true;document.querySelectorAll('.stick').forEach(x=>x.disabled=true);document.querySelector('#s'+id).classList.add('pulled');let drops=balls.filter(b=>!b.out&&b.support.every(i=>sticks[i].out));await sleep(350);if(token!==session)return;let tray=document.querySelector('#tray'+turn).getBoundingClientRect();for(const b of drops){let el=document.querySelector('#m'+b.id),r=el.getBoundingClientRect();el.style.transform='translate('+(tray.left+tray.width/2-r.left-10)+'px,'+(tray.top+25-r.top)+'px)';el.style.opacity='.25';b.out=true;}await sleep(700);if(token!==session)return;scores[turn]+=drops.length;let msg=nameHTML(turn)+' collected '+drops.length+' marble'+(drops.length===1?'':'s')+'. ';if(balls.every(b=>b.out)){finished=true;let min=Math.min(...scores),w=scores.map((v,i)=>v===min?nameHTML(i):'').filter(Boolean);msg+='🏆 '+w.join(' & ')+' win'+(w.length===1?'s':'')+' with '+min+' marbles!'}else{turn=(turn+1)%n;msg+=nameHTML(turn)+': your turn!'}busy=false;renderKer(msg)}
 const L=32,GOAL=36;function pos(p,k,v){let a=(p*8-8)*Math.PI/16;if(v<0){let base=[[23,23],[77,23],[77,77],[23,77]][p];return [base[0]+(k-1)*8,base[1]]}if(v>=GOAL)return [43+(p%2)*14+(k-1)*3,43+Math.floor(p/2)*14];if(v>=L){let r=34-(v-L+1)*6;return [50+r*Math.cos(a),50+r*Math.sin(a)]}let t=(p*8+v-8)*Math.PI/16;return [50+42*Math.cos(t),50+42*Math.sin(t)]}
 function legal(k,d){let v=pieces[turn][k];return v<0?d===6:v<GOAL&&v+d<=GOAL}
-function renderKet(msg){let tiles=Array.from({length:L},(_,i)=>{let t=(i-8)*Math.PI/16;return '<div class="tile" style="left:'+(50+42*Math.cos(t))+'%;top:'+(50+42*Math.sin(t))+'%;background:'+(i%8===0?colors[i/8]:'#eee9f9')+'"></div>'}).join('');for(let p=0;p<n;p++)for(let j=0;j<4;j++){let [x,y]=pos(p,1,L+j);tiles+='<div class="tile" style="left:'+x+'%;top:'+y+'%;background:'+colors[p]+'55"></div>'}let pp=pieces.map((arr,p)=>arr.map((v,k)=>{let [x,y]=pos(p,k,v);if(v>=0&&v<GOAL){let same=arr.filter(q=>q===v).length;if(same>1){x+=(k-1)*4;y+=(k-1)*4}}let ok=!busy&&!finished&&p===turn&&dice.length&&legal(k,dice[selected]);return '<button class="piece '+(ok?'legal':'')+'" style="left:'+x+'%;top:'+y+'%;--c:'+colors[p]+'" aria-label="'+nameHTML(p)+' piece '+(k+1)+'" '+(ok?'':'disabled')+' onclick="move('+k+')">'+(k+1)+'</button>'}).join('')).join('');app.innerHTML=header('Kettii','home')+'<div class="status" role="status">'+msg+'</div><div class="board">'+tiles+'<div class="home">'+colors.map((c,i)=>'<div style="background:'+c+'">'+(i<n?'Home '+(i+1):'')+'</div>').join('')+'</div>'+pp+'</div><div class="controls"><span class="dice" id="dice">⚀ ⚀</span><button onclick="roll()" '+(busy||finished||dice.length?'disabled':'')+'>Roll dice</button>'+dice.map((d,i)=>'<button style="background:'+(selected===i?'#6945c5':'#8a819e')+'" onclick="choose('+i+')">Use '+d+'</button>').join('')+(dice.length&&!dice.some(d=>pieces[turn].some((_,k)=>legal(k,d)))?'<button onclick="next()">Pass</button>':'')+'</div><p><small>Choose a die, then tap a highlighted piece. A six brings a piece out of base.</small></p>'+(finished?'<button onclick="start(n)">Play again</button>':'');if(dice.length)document.querySelector('#dice').textContent=dice.map(d=>'⚀⚁⚂⚃⚄⚅'[d-1]).join(' ')}
-async function roll(){if(busy||finished||dice.length)return;busy=true;let token=session;let el=document.querySelector('#dice');el.classList.add('roll');for(let i=0;i<8;i++){el.textContent='⚀⚁⚂⚃⚄⚅'[rand(6)]+' '+'⚀⚁⚂⚃⚄⚅'[rand(6)];await sleep(65);if(token!==session)return}dice=[rand(6)+1,rand(6)+1];selected=0;busy=false;autoSelect();renderKet(nameHTML(turn)+' rolled '+dice.join(' and ')+'. Choose a die and piece, or pass if no move.')}
+function renderKet(msg){let tiles=Array.from({length:L},(_,i)=>{let t=(i-8)*Math.PI/16;return '<div class="tile" style="left:'+(50+42*Math.cos(t))+'%;top:'+(50+42*Math.sin(t))+'%;background:'+(i%8===0?colors[i/8]:'#eee9f9')+'"></div>'}).join('');for(let p=0;p<n;p++)for(let j=0;j<4;j++){let [x,y]=pos(p,1,L+j);tiles+='<div class="tile" style="left:'+x+'%;top:'+y+'%;background:'+colors[p]+'55"></div>'}let pp=pieces.map((arr,p)=>arr.map((v,k)=>{let [x,y]=pos(p,k,v);if(v>=0&&v<GOAL){let same=arr.filter(q=>q===v).length;if(same>1){x+=(k-1)*4;y+=(k-1)*4}}let ok=!busy&&!finished&&canAct()&&p===turn&&dice.length&&legal(k,dice[selected]);return '<button class="piece '+(ok?'legal':'')+'" style="left:'+x+'%;top:'+y+'%;--c:'+colors[p]+'" aria-label="'+nameHTML(p)+' piece '+(k+1)+'" '+(ok?'':'disabled')+' onclick="move('+k+')">'+(k+1)+'</button>'}).join('')).join('');app.innerHTML=header('Kettii','home')+'<div class="status" role="status">'+msg+'</div><div class="board">'+tiles+'<div class="home">'+colors.map((c,i)=>'<div style="background:'+c+'">'+(i<n?'Home '+(i+1):'')+'</div>').join('')+'</div>'+pp+'</div><div class="controls"><span class="dice" id="dice">⚀ ⚀</span><button onclick="roll()" '+(busy||finished||dice.length||!canAct()?'disabled':'')+'>Roll dice</button>'+dice.map((d,i)=>'<button style="background:'+(selected===i?'#6945c5':'#8a819e')+'" onclick="choose('+i+')" '+(!canAct()||busy||finished?'disabled':'')+'>Use '+d+'</button>').join('')+(dice.length&&!dice.some(d=>pieces[turn].some((_,k)=>legal(k,d)))?'<button onclick="next()" '+(!canAct()||busy?'disabled':'')+'>Pass</button>':'')+'</div><p><small>Choose a die, then tap a highlighted piece. A six brings a piece out of base.</small></p>'+againHTML();if(dice.length)document.querySelector('#dice').textContent=dice.map(d=>'⚀⚁⚂⚃⚄⚅'[d-1]).join(' ')}
+async function roll(){if(online)return sendAction('roll');if(busy||finished||dice.length)return;busy=true;let token=session;let el=document.querySelector('#dice');el.classList.add('roll');for(let i=0;i<8;i++){el.textContent='⚀⚁⚂⚃⚄⚅'[rand(6)]+' '+'⚀⚁⚂⚃⚄⚅'[rand(6)];await sleep(65);if(token!==session)return}dice=[rand(6)+1,rand(6)+1];selected=0;busy=false;autoSelect();renderKet(nameHTML(turn)+' rolled '+dice.join(' and ')+'. Choose a die and piece, or pass if no move.')}
 function autoSelect(){let i=dice.findIndex(d=>pieces[turn].some((_,k)=>legal(k,d)));selected=Math.max(0,i)}
-function choose(i){if(busy||finished)return;selected=i;renderKet(nameHTML(turn)+': use '+dice[i]+' on a highlighted piece.')}
-function move(k){if(busy||finished||!dice.length||!legal(k,dice[selected]))return;let v=pieces[turn][k];pieces[turn][k]=v<0?0:v+dice[selected];dice.splice(selected,1);scores[turn]=pieces[turn].filter(v=>v===GOAL).length;if(scores[turn]===3){finished=true;dice=[];renderKet('🏆 '+nameHTML(turn)+' wins! All three pieces are home!');return}if(!dice.length){next();return}autoSelect();renderKet(nameHTML(turn)+': use your remaining die, or pass if no move.')}
-function next(){if(busy||finished)return;if(dice.some(d=>pieces[turn].some((_,k)=>legal(k,d))))return;dice=[];turn=(turn+1)%n;renderKet(nameHTML(turn)+': roll both dice!')}
-const launch=new URLSearchParams(location.search).get('game');if(launch==='ker'||launch==='ket'){document.body.classList.add('embedded-game');setup(launch)}else home();
+function choose(i){if(busy||finished||!canAct())return;selected=i;renderKet(nameHTML(turn)+': use '+dice[i]+' on a highlighted piece.')}
+function move(k){if(online)return sendAction('move',{piece:k,die:selected});if(busy||finished||!dice.length||!legal(k,dice[selected]))return;let v=pieces[turn][k];pieces[turn][k]=v<0?0:v+dice[selected];dice.splice(selected,1);scores[turn]=pieces[turn].filter(v=>v===GOAL).length;if(scores[turn]===3){finished=true;dice=[];renderKet('🏆 '+nameHTML(turn)+' wins! All three pieces are home!');return}if(!dice.length){next();return}autoSelect();renderKet(nameHTML(turn)+': use your remaining die, or pass if no move.')}
+function next(){if(online)return sendAction('pass');if(busy||finished)return;if(dice.some(d=>pieces[turn].some((_,k)=>legal(k,d))))return;dice=[];turn=(turn+1)%n;renderKet(nameHTML(turn)+': roll both dice!')}
+// The embedded online view is a read-only replica of the host's board.
+// Only action requests cross back to the parent; the host decides all random results.
+const params=new URLSearchParams(location.search),launch=params.get('game'),online=params.get('online')==='1'&&parent!==window;
+let onlineSeq=0,onlineMe=-1,onlineHost=false,onlinePending=false,pendingTimer=null,replica=null;
+function canAct(){return !online||(!onlinePending&&onlineMe===turn)}
+function againHTML(){
+  if(!finished)return '';
+  if(online&&!onlineHost)return '<p class="game-help">Waiting for the host to play again.</p>';
+  return '<button onclick="start(n)" '+(onlinePending?'disabled':'')+'>Play again</button>';
+}
+function renderStatus(s){
+  if(s.finished){
+    if(s.game==='ker'){
+      const min=Math.min(...s.scores),w=s.scores.map((v,i)=>v===min?nameHTML(i):'').filter(Boolean);
+      return '🏆 '+w.join(' & ')+' win'+(w.length===1?'s':'')+' with '+min+' marbles!';
+    }
+    return '🏆 '+nameHTML(s.turn)+' wins! All three pieces are home!';
+  }
+  const who=nameHTML(s.turn),prompt=onlineMe===s.turn?'Your turn · ':'Waiting for '+who+' · ';
+  if(s.game==='ker'){
+    const last=s.last&&s.last.type==='pull'?nameHTML(s.last.player)+' collected '+s.last.drops.length+' marble'+(s.last.drops.length===1?'':'s')+'. ':'';
+    return last+prompt+'Choose a stick.';
+  }
+  return prompt+(s.dice.length?'Use '+s.dice.join(' and ')+' on a piece, or pass if no move.':'Roll both dice.');
+}
+function paintOnline(s){
+  n=s.n;turn=s.turn;scores=s.scores;sticks=s.sticks;balls=s.balls;pieces=s.pieces;dice=s.dice;finished=s.finished;
+  selected=0;busy=false;
+  if(game==='ker')renderKer(renderStatus(s));
+  else{autoSelect();renderKet(renderStatus(s));}
+}
+function sendAction(type,fields={}){
+  if(!replica||busy||onlinePending||(type==='again'?!onlineHost||!finished:!canAct()||finished))return;
+  onlinePending=true;
+  document.querySelectorAll('.stick,.piece,.controls button,button[onclick="start(n)"]').forEach(b=>b.disabled=true);
+  if(type==='roll'){const el=document.querySelector('#dice');if(el)el.classList.add('roll');}
+  parent.postMessage({type:'ag-online-action',action:{type,seq:onlineSeq,...fields}},'*');
+  clearTimeout(pendingTimer);pendingTimer=setTimeout(()=>{
+    onlinePending=false;
+    if(replica){paintOnline(replica);document.querySelector('.status').textContent='Connection slow. Try again or wait for the host.';}
+    parent.postMessage({type:'ag-online-refresh'},'*');
+  },6000);
+}
+async function receiveOnline(s,me,host){
+  if(!s||s.game!==launch||s.seq<onlineSeq||!Array.isArray(s.players))return;
+  if(s.seq===onlineSeq&&!onlinePending)return;
+  clearTimeout(pendingTimer);onlinePending=false;
+  const old=replica,token=++session;
+  onlineSeq=s.seq;onlineMe=me;onlineHost=host;replica=s;remoteNames=s.players.map(p=>p.name);
+  if(old&&s.seq===old.seq+1&&s.last&&s.last.type==='pull'&&game==='ker'&&document.querySelector('#s'+s.last.id)){
+    busy=true;document.querySelectorAll('.stick').forEach(x=>x.disabled=true);
+    document.querySelector('#s'+s.last.id).classList.add('pulled');
+    await sleep(350);if(token!==session)return;
+    const tray=document.querySelector('#tray'+s.last.player);
+    if(tray){
+      const tr=tray.getBoundingClientRect();
+      for(const id of s.last.drops){const el=document.querySelector('#m'+id);if(!el)continue;const r=el.getBoundingClientRect();el.style.transform='translate('+(tr.left+tr.width/2-r.left-10)+'px,'+(tr.top+25-r.top)+'px)';el.style.opacity='.25';}
+    }
+    await sleep(700);if(token!==session)return;
+  }else if(old&&s.seq===old.seq+1&&s.last?.type==='roll'&&game==='ket'){
+    busy=true;document.querySelectorAll('.controls button,.piece').forEach(x=>x.disabled=true);
+    const el=document.querySelector('#dice');if(el){el.classList.add('roll');el.textContent=s.last.dice.map(d=>'⚀⚁⚂⚃⚄⚅'[d-1]).join(' ');}
+    await sleep(250);if(token!==session)return;
+  }
+  paintOnline(s);
+}
+if(launch==='ker'||launch==='ket'){
+  document.body.classList.add('embedded-game');
+  if(online){
+    game=launch;app.innerHTML='<section class="card"><h2>Setting up the game…</h2><p>Waiting for the host’s board.</p></section>';
+    window.addEventListener('message',e=>{if(e.source===parent&&e.data?.type==='ag-online-state')receiveOnline(e.data.state,e.data.me,e.data.host);});
+    parent.postMessage({type:'ag-online-ready'},'*');
+  }else setup(launch);
+}else home();
 </script></html>
-

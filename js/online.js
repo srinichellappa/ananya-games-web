@@ -187,8 +187,10 @@
         L.peers[info.host] = 1;
         awake(true);
         listen(); heartbeats();
-        post(info.host, { f: myId, ctl: 'join' });
-        emit({ e: 'connected', c: 1, ip: code, incoming: false });
+        var joining = L;
+        post(info.host, { f: myId, ctl: 'join' }).then(function () {
+          if (L === joining) emit({ e: 'connected', c: 1, ip: code, incoming: false });
+        });
       }).catch(function () { emit({ e: 'joinfail', why: 'net' }); fail('No internet connection'); });
     },
     send: function (msg) {

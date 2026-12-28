@@ -1,4 +1,4 @@
-/* Friend Chess: two players, each on their own phone on the same Wi-Fi. Player A and player B take
+/* Friend Chess: two players, each on their own phone on Wi-Fi or online. Player A and player B take
    turns; colours swap every game. Every rule from the Chess game (castling, en passant, promotion).
    Both phones keep the whole game and check each move, so neither phone can cheat.
    Uses the board and pieces chosen in Chess (🎨). */
@@ -7,7 +7,7 @@
   var S = App.Store, esc = App.esc;
   var body = document.getElementById('fc-body'), tag = document.getElementById('fc-tag');
   var peer = null, g = null, lastWhite = null, series = { me: 0, them: 0, draw: 0 };
-  var sel = null, targets = [], flipped = false;
+  var sel = null, targets = [], flipped = false, round = 0, readyTimer = null;
 
   function style() { return S.get('chess.style', { board: 'brown', pieces: 'classic' }); }
   function piece(color, type) {
@@ -17,33 +17,49 @@
   }
 
   // ---------------------------------------------------------------- connecting
-  function lobby(auto) {
-    tag.textContent = 'Two phones';
-    peer = null; g = null;
-    App.Net.lobby(body, 'fchess', 'Chess with a friend',
-      'Play chess against a friend on their own phone. You each see the board from your side.',
-      { onPeer: onPeer, onMessage: onMessage, onClosed: onClosed }, auto);
+  function clearReady() { clearTimeout(readyTimer); readyTimer = null; }
+  function lobby() {
+    clearReady(); tag.textContent = 'Two phones';
+    peer = null; g = null; round = 0;
+    App.Net.room(body, 'fchess', 'Chess with a friend',
+      'One player starts a game and shares the code. The other joins on their own phone.',
+      { onStart: onStart, onMessage: onMessage, onLeft: function () {}, onClosed: onClosed }, { max: 2 });
   }
-  function onPeer(p) {
-    peer = p; lastWhite = null; series = { me: 0, them: 0, draw: 0 };
-    body.innerHTML = '<div class="q-card net-card"><div class="big-emoji">&#x265E;</div><h2>Setting up the board&hellip;</h2></div>';
-    if (App.Net.leader()) newGame();
+  function onStart(ps) {
+    peer = ps.find(function (p) { return p.id !== App.Net.me.id; });
+    lastWhite = null; series = { me: 0, them: 0, draw: 0 }; round = 0;
+    body.innerHTML = '<div class="q-card net-card"><div class="big-emoji">&#x265E;</div><h2>Setting up the board&hellip;</h2><p>Waiting for the host.</p></div>';
+    if (!App.Net.isHost()) requestBoard();
   }
-  function onClosed(reason, p) {
-    var who = esc((p && p.name) || 'Your friend');
-    peer = null; g = null;
-    lobby(false);
-    body.insertAdjacentHTML('afterbegin', '<div class="dq-banner">' + (reason === 'left' ? who + ' left the game.' : 'Lost the connection to ' + who + '.') + '</div>');
+  function requestBoard() {
+    clearReady();
+    if (g || !peer) return;
+    App.Net.send({ t: 'fc-ready' });
+    readyTimer = setTimeout(requestBoard, 1800);
+  }
+  function onClosed(reason) {
+    var who = esc((peer && peer.name) || 'Your friend');
+    g = null;
+    lobby();
+    body.insertAdjacentHTML('afterbegin', '<div class="dq-banner">' + (reason === 'host-left' || reason === 'alone' ? who + ' left the game.' : 'Lost the connection to ' + who + '.') + '</div>');
   }
 
   // The leader phone picks colours (swapping each game) and tells the other phone.
   function newGame() {
     var white = lastWhite === null ? (Math.random() < 0.5 ? App.Net.me.id : peer.id) : (lastWhite === App.Net.me.id ? peer.id : App.Net.me.id);
-    App.Net.send({ t: 'new', white: white });
+    round++;
     start(white);
+    g.awaiting = true; render();
+    App.Net.send({ t: 'new', white: white, round: round });
+    function retryOpen() {
+      if (!g || !g.awaiting || !peer) return;
+      App.Net.sendTo(peer.id,{t:'fc-open',white:lastWhite,round:round,moves:[]});
+      readyTimer=setTimeout(retryOpen,1800);
+    }
+    readyTimer=setTimeout(retryOpen,1800);
   }
   function start(white) {
-    lastWhite = white;
+    clearReady(); lastWhite = white;
     g = { chess: new Chess(), me: white === App.Net.me.id ? 'w' : 'b', last: null, over: null, again: { me: false, them: false },
       offer: null /* 'out' | 'in' : draw offer */, undo: null /* {dir, len} */ };
     sel = null; targets = []; flipped = false;
@@ -51,11 +67,27 @@
     render();
   }
 
-  function onMessage(m) {
-    if (m.t === 'new') return start(m.white);
+  function onMessage(m, from) {
+    if (!peer || from !== peer.id) return;
+    if (m.t === 'fc-ready') {
+      if (App.Net.isHost() && !g) newGame();
+      else if (App.Net.isHost() && g) App.Net.sendTo(peer.id, { t: 'fc-open', white: lastWhite, round: round,
+        moves: g.chess.history({ verbose: true }).map(function (x) { return {from:x.from,to:x.to,p:x.promotion}; }) });
+      return;
+    }
+    if (m.t === 'new' || m.t === 'fc-open') {
+      if (!App.Net.isHost() && g && m.round === round) { App.Net.send({t:'fc-ack',round:round}); return; }
+      if (App.Net.isHost() || !Number.isInteger(m.round) || m.round <= round ||
+          (m.white !== App.Net.me.id && m.white !== peer.id)) return;
+      round = m.round; start(m.white);
+      (m.moves || []).forEach(function (x) { var r = g.chess.move({from:x.from,to:x.to,promotion:x.p || undefined}); if (r) g.last = {from:r.from,to:r.to}; });
+      App.Net.send({t:'fc-ack',round:round}); afterMove(); return;
+    }
     if (!g) return;
+    if (m.t === 'fc-ack') { if (App.Net.isHost() && m.round === round) { g.awaiting = false; clearReady(); render(); } return; }
     if (m.t === 'mv') {
       var c = g.chess;
+      g.awaiting = false; clearReady();
       if (g.over || m.n !== c.history().length || c.turn() === g.me) return App.Net.send({ t: 'sync?' });
       var res = c.move({ from: m.from, to: m.to, promotion: m.p || undefined });
       if (!res) return App.Net.send({ t: 'sync?' });
@@ -92,7 +124,7 @@
   }
 
   // ---------------------------------------------------------------- moves
-  function myTurn() { return g && !g.over && g.chess.turn() === g.me; }
+  function myTurn() { return g && !g.over && !g.awaiting && g.chess.turn() === g.me; }
   function tap(sq) {
     if (!myTurn() || g.undo) return;
     var c = g.chess, p = c.get(sq);
@@ -155,7 +187,7 @@
   }
   function maybeAgain() {
     if (!(g.again.me && g.again.them)) return;
-    if (App.Net.leader()) newGame();
+    if (App.Net.isHost()) newGame();
   }
 
   // ---------------------------------------------------------------- drawing
@@ -191,6 +223,7 @@
     }
     var status;
     if (g.over) status = g.over.msg;
+    else if (g.awaiting) status = 'Waiting for ' + esc(peer.name) + ' to load the board…';
     else if (g.undo && g.undo.dir === 'out') status = 'Asking ' + esc(peer.name) + ' for a take-back&hellip;';
     else if (myTurn()) status = c.in_check() ? 'Check! Your move' : 'Your move';
     else status = esc(peer.name) + (c.in_check() ? ' is in check' : ' is thinking&hellip;');
@@ -250,19 +283,19 @@
     if (b.classList.contains('fc-uyes')) { var l2 = g.undo.len; App.Net.send({ t: 'undo!' }); return takeBack(l2); }
     if (b.classList.contains('fc-uno')) { g.undo = null; App.Net.send({ t: 'undono' }); return render(); }
     if (b.classList.contains('fc-again')) { g.again.me = true; App.Net.send({ t: 'again' }); maybeAgain(); return render(); }
-    if (b.classList.contains('fc-leave')) { App.Net.leave(); return lobby(false); }
+    if (b.classList.contains('fc-leave')) { App.Net.leaveRoom(); return lobby(); }
     if (b.hasAttribute('data-e')) { var em = b.textContent; App.Net.send({ t: 'emoji', e: em }); return bubble('You ' + esc(em)); }
   });
 
   document.getElementById('fc-help-btn').addEventListener('click', function () {
-    App.modal('<h2>Chess with a friend</h2><p>Two phones on the same Wi-Fi both open <b>Chess with a friend</b> and tap <b>Find my friend</b>.</p>' +
+    App.modal('<h2>Chess with a friend</h2><p>One player opens <b>Chess with a friend</b> and taps <b>Start a game</b>. The other taps <b>Join a game</b> and enters the host\'s code online.</p>' +
       '<p>Each of you sees the board from your own side. White moves first, and you swap colours every game. Every chess rule works: castling, en passant and promotion.</p>' +
       '<p><b>Take back</b> asks your friend if you can undo your last move. <b>Draw?</b> offers a draw. Change the board and pieces with 🎨 in the Chess game.</p>');
   });
 
   App.screens.fchess = {
-    onShow: function () { if (!App.Net.peer() || !g) lobby(false); },
-    onHide: function () { App.Net.leave(); g = null; peer = null; App.closeModal(); },
+    onShow: function () { lobby(); },
+    onHide: function () { clearReady(); App.Net.leaveRoom(); g = null; peer = null; App.closeModal(); },
     homeSub: function () { var r = S.get('fchess.record', null); return r ? r.win + ' wins · ' + r.loss + ' losses · ' + r.draw + ' draws' : ''; }
   };
 })();
