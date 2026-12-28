@@ -83,32 +83,40 @@
   function todayKey(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function vibrate(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
 
-  // Shared, optional player nicknames. Player 1 is also the existing network nickname.
+  // One local nickname, shared by every multiplayer game.
   function cleanName(value) { return String(value || '').replace(/[~\x00-\x1f\x7f]/g, ' ').trim().slice(0, 20); }
-  function playerNames() {
-    var extra = Store.get('player.names', []); if (!Array.isArray(extra)) extra = [];
-    return [cleanName(Store.get('net.name', '')), cleanName(extra[0]), cleanName(extra[1]), cleanName(extra[2])];
-  }
+  function playerNames() { return [cleanName(Store.get('net.name', '')), '', '', '']; }
   function playerName(i) { return playerNames()[i] || 'Player ' + (i + 1); }
   function setPlayerName(value) {
     var name = cleanName(value);
-    Store.set('net.name', name);
-    if (window.App.Net) window.App.Net.me.name = name;
+    Store.set('net.name', name); Store.set('profile.prompted', true);
+    if (window.App.Net) window.App.Net.me.name = name || 'Player';
     return name;
   }
-  document.getElementById('player-settings').addEventListener('click', function () {
-    var names = playerNames();
-    var body = modal('<h2>Player names</h2><p>Optional nicknames for friends. Player 1 is your name on this device. Names stay on this device until you join a multiplayer game.</p>' +
-      names.map(function (name, i) { return '<label class="ag-name-label">Player ' + (i+1) + '<input class="net-name ag-name" maxlength="20" autocomplete="off" placeholder="Player ' + (i+1) + '" value="' + esc(name) + '"></label>'; }).join('') +
-      '<button class="btn" id="ag-save-names">Save names</button>');
-    body.querySelector('#ag-save-names').onclick = function () {
-      var values = Array.from(body.querySelectorAll('.ag-name')).map(function (input) { return cleanName(input.value); });
-      setPlayerName(values[0]); Store.set('player.names', values.slice(1)); closeModal();
-    };
-  });
+  function editPlayerName(first) {
+    var body = modal('<h2>' + (first ? 'Welcome! What should we call you?' : 'Change my name') + '</h2>' +
+      '<p>Choose a nickname for multiplayer games. It stays on this device until you join a game with friends.</p>' +
+      '<label class="ag-name-label">Your nickname<input class="net-name ag-name" maxlength="20" autocomplete="off" placeholder="Nickname" value="' + esc(playerNames()[0]) + '"></label>' +
+      '<div class="btn-row"><button class="btn" id="ag-save-name">Save name</button>' +
+      (first ? '<button class="btn alt" id="ag-skip-name">Skip for now</button>' : '') + '</div>',
+      function () { if (first) Store.set('profile.prompted', true); });
+    var input = body.querySelector('.ag-name');
+    function save() { setPlayerName(input.value); closeModal(); }
+    body.querySelector('#ag-save-name').onclick = save;
+    input.addEventListener('keydown', function (e) { if(e.key === 'Enter') { e.preventDefault(); save(); } });
+    if (first) body.querySelector('#ag-skip-name').onclick = function () { setPlayerName(''); closeModal(); };
+  }
+  document.getElementById('player-settings').addEventListener('click', function () { editPlayerName(false); });
 
   window.App = { playerNames: playerNames, playerName: playerName, setPlayerName: setPlayerName, Store: Store, show: show, modal: modal, closeModal: closeModal, screens: screens,
     esc: esc, fmtTime: fmtTime, todayKey: todayKey, vibrate: vibrate, refreshHome: refreshHome };
-  setTimeout(refreshHome, 0);
+  setTimeout(function () {
+    refreshHome();
+    if (!Store.get('profile.prompted', false)) {
+      if (playerNames()[0]) Store.set('profile.prompted', true);
+      else editPlayerName(true);
+    }
+  }, 0);
 })();
+
 

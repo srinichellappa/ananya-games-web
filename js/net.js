@@ -17,7 +17,7 @@
       '<button class="seg net-mode-b' + (m === 'online' ? ' on' : '') + '" data-m="online">&#x1F30D; Online</button></div>';
   }
   App.netModeHtml = modeHtml;
-  var me = { id: S.get('net.id', ''), name: S.get('net.name', '') };
+  var me = { id: S.get('net.id', ''), name: App.playerNames()[0] || 'Player' };
   if (!me.id) { me.id = Math.random().toString(16).slice(2, 10); S.set('net.id', me.id); }
 
   var cur = null;   // { game, title, el, h, state: idle|search|link|paired, peer, found, ip, timers, note }
@@ -134,7 +134,7 @@
     if (cur.state === 'idle') {
       h += '<div class="big-emoji">&#x1F4F1;&#x1F91D;&#x1F4F1;</div><h2>' + esc(cur.title) + '</h2>' +
         '<p class="q-intro">' + cur.intro + '</p>' +
-        '<h3>Your name</h3><input class="net-name" maxlength="20" placeholder="Optional nickname" value="' + esc(App.playerNames()[0]) + '">' +
+        '<p class="ag-playing-as">Playing as <b>' + esc(App.playerNames()[0] || 'Player') + '</b></p>' +
         modeHtml() +
         '<div class="btn-row"><button class="btn net-go">&#x1F50D; Find my friend</button></div>' +
         (online() ? '<p class="net-tip">You get a code to share, or type your friend\'s code.</p>' : '<p class="net-tip">Both phones must be on the same Wi-Fi, with ' + esc(cur.title) + ' open.</p>');
@@ -171,8 +171,7 @@
     var b = e.target.closest('button'); if (!b) return;
     if (b.classList.contains('net-mode-b')) { App.setNetMode(b.getAttribute('data-m')); cur.note = ''; render(); return; }
     if (b.classList.contains('net-go')) {
-      var n = cur.el.querySelector('.net-name').value.trim();
-      me.name = App.setPlayerName(n) || 'Player'; cur.note = '';
+      me.name = App.playerNames()[0] || 'Player'; cur.note = '';
       search();
     } else if (b.classList.contains('net-cancel')) {
       clearTimers(); AN.close(); cur.state = 'idle'; cur.note = ''; render();
@@ -194,7 +193,7 @@
         cur = { game: game, title: title, intro: intro, el: el, h: h, state: 'idle', peer: null, found: {}, ip: '', timers: [], note: '' };
         el.addEventListener('click', onClick);
       } else { cur.h = h; if (cur.state === 'paired' && AN) AN.close(); }
-      if (autostart && AN && me.name && !online()) { cur.note = ''; search(); } else { cur.state = 'idle'; render(); }
+      if (autostart && AN && App.playerNames()[0] && !online()) { cur.note = ''; search(); } else { cur.state = 'idle'; render(); }
     },
     send: send,
     peer: function () { return cur && cur.state === 'paired' ? cur.peer : null; },
@@ -376,7 +375,7 @@
     };
     if (R.mode === 'idle') {
       h += '<div class="big-emoji">&#x1F4F1;&#x1F91D;&#x1F4F1;</div><h2>' + esc(R.title) + '</h2><p class="q-intro">' + R.intro + '</p>' +
-        '<h3>Your name</h3><input class="net-name" maxlength="20" placeholder="Optional nickname" value="' + esc(App.playerNames()[0]) + '">' +
+        '<p class="ag-playing-as">Playing as <b>' + esc(App.playerNames()[0] || 'Player') + '</b></p>' +
         App.netModeHtml() +
         '<div class="btn-row"><button class="btn rm-host">&#x1F3E0; Start a game</button><button class="btn alt rm-join">&#x1F50D; Join a game</button></div>' +
         '<p class="net-tip">One phone starts the game, the others join it. Up to ' + R.max + ' players' + (online() ? ', anywhere: on the app or the website.' : ', all on the same Wi-Fi.') + '</p>';
@@ -421,8 +420,7 @@
     var b = e.target.closest('button'); if (!b || b.disabled) return;
     if (b.classList.contains('net-mode-b')) { App.setNetMode(b.getAttribute('data-m')); R.note = ''; return render(); }
     if (b.classList.contains('rm-host') || b.classList.contains('rm-join')) {
-      var inp = R.el.querySelector('.net-name'), n = inp.value.trim();
-      me.name = App.setPlayerName(n) || 'Player';
+      me.name = App.playerNames()[0] || 'Player';
       return b.classList.contains('rm-host') ? hostRoom() : joinRooms();
     }
     if (b.classList.contains('rm-start')) return startGame();
@@ -487,4 +485,5 @@
     return raw(obj);
   };
 })();
+
 
