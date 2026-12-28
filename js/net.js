@@ -134,7 +134,7 @@
     if (cur.state === 'idle') {
       h += '<div class="big-emoji">&#x1F4F1;&#x1F91D;&#x1F4F1;</div><h2>' + esc(cur.title) + '</h2>' +
         '<p class="q-intro">' + cur.intro + '</p>' +
-        '<h3>Your name</h3><input class="net-name" maxlength="20" placeholder="Type your name" value="' + esc(me.name) + '">' +
+        '<h3>Your name</h3><input class="net-name" maxlength="20" placeholder="Optional nickname" value="' + esc(App.playerNames()[0]) + '">' +
         modeHtml() +
         '<div class="btn-row"><button class="btn net-go">&#x1F50D; Find my friend</button></div>' +
         (online() ? '<p class="net-tip">You get a code to share, or type your friend\'s code.</p>' : '<p class="net-tip">Both phones must be on the same Wi-Fi, with ' + esc(cur.title) + ' open.</p>');
@@ -172,8 +172,7 @@
     if (b.classList.contains('net-mode-b')) { App.setNetMode(b.getAttribute('data-m')); cur.note = ''; render(); return; }
     if (b.classList.contains('net-go')) {
       var n = cur.el.querySelector('.net-name').value.trim();
-      if (!n) { cur.el.querySelector('.net-name').focus(); cur.el.querySelector('.net-name').classList.add('shake'); return; }
-      me.name = n.slice(0, 20); S.set('net.name', me.name); cur.note = '';
+      me.name = App.setPlayerName(n) || 'Player'; cur.note = '';
       search();
     } else if (b.classList.contains('net-cancel')) {
       clearTimers(); AN.close(); cur.state = 'idle'; cur.note = ''; render();
@@ -377,7 +376,7 @@
     };
     if (R.mode === 'idle') {
       h += '<div class="big-emoji">&#x1F4F1;&#x1F91D;&#x1F4F1;</div><h2>' + esc(R.title) + '</h2><p class="q-intro">' + R.intro + '</p>' +
-        '<h3>Your name</h3><input class="net-name" maxlength="20" placeholder="Type your name" value="' + esc(me.name) + '">' +
+        '<h3>Your name</h3><input class="net-name" maxlength="20" placeholder="Optional nickname" value="' + esc(App.playerNames()[0]) + '">' +
         App.netModeHtml() +
         '<div class="btn-row"><button class="btn rm-host">&#x1F3E0; Start a game</button><button class="btn alt rm-join">&#x1F50D; Join a game</button></div>' +
         '<p class="net-tip">One phone starts the game, the others join it. Up to ' + R.max + ' players' + (online() ? ', anywhere: on the app or the website.' : ', all on the same Wi-Fi.') + '</p>';
@@ -423,8 +422,7 @@
     if (b.classList.contains('net-mode-b')) { App.setNetMode(b.getAttribute('data-m')); R.note = ''; return render(); }
     if (b.classList.contains('rm-host') || b.classList.contains('rm-join')) {
       var inp = R.el.querySelector('.net-name'), n = inp.value.trim();
-      if (!n) { inp.focus(); inp.classList.add('shake'); return; }
-      me.name = n.slice(0, 20); S.set('net.name', me.name);
+      me.name = App.setPlayerName(n) || 'Player';
       return b.classList.contains('rm-host') ? hostRoom() : joinRooms();
     }
     if (b.classList.contains('rm-start')) return startGame();
@@ -489,3 +487,4 @@
     return raw(obj);
   };
 })();
+

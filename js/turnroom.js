@@ -151,7 +151,7 @@
       if (!st) return;
       if (st.setup) return renderPick();
       cfg.draw(st, meIdx, { host: isHost(), solo: mode === 'solo' });
-      cfg.tag.textContent = over(st) ? 'Game over' : (st.ps[st.turn].id === me.id ? 'Your turn' : st.ps[st.turn].name + '\'s turn');
+      cfg.tag.textContent = over(st) ? 'Game over' : (st.ps[st.turn].id === me.id ? (me.name && me.name !== 'Player' ? me.name + ' · Your turn' : 'Your turn') : st.ps[st.turn].name + '\'s turn');
     }
     // the host applies an action and tells everyone
     function apply(pi, a) {
@@ -278,3 +278,4 @@
   };
   App.tgEsc = esc;
 })();
+

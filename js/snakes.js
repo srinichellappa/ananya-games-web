@@ -123,7 +123,7 @@
       if (L && L.to === 100) msg = '&#x1F389; ' + esc(st.ps[L.p].name) + ' finished ' + PLACE[st.done.indexOf(L.p)] + '! ';
       else if (L) msg = (L.kind === 'ladder' ? '&#x1FA9C; ' + esc(st.ps[L.p].name) + ' climbed a ladder! ' : L.kind === 'snake' ? '&#x1F40D; ' + esc(st.ps[L.p].name) + ' slid down a snake! ' : L.kind === 'stay' ? 'Too many — ' + esc(st.ps[L.p].name) + ' stays put. ' : '') +
         (again(st, L.d) && st.turn === L.p ? (isKattai(st) ? 'A ' + L.d + ' — throw again! ' : 'A six — roll again! ') : '');
-      msg += st.turn === meI ? '<b>Your turn — hold the button to spin!</b>' : esc(st.ps[st.turn].name) + '\'s turn';
+      msg += st.turn === meI ? '<b>' + esc(st.ps[st.turn].name) + ' · Your turn — hold the button to spin!</b>' : esc(st.ps[st.turn].name) + '\'s turn';
     }
     el.querySelector('.tg-status').innerHTML = msg;
     var rb = el.querySelector('.tg-roll'); rb.disabled = !myTurn; rb.classList.toggle('pulse', myTurn && !spin);
@@ -269,3 +269,4 @@
   };
   App.snakes = { game: game, JUMPS: JUMPS, cell: cell };
 })();
+

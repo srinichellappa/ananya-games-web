@@ -257,7 +257,7 @@
   function render() {
     if (!V || !peer) return;
     var me = V.me, mine = V.turn === me && !V.over, turnName = esc(V.names[V.turn] || '');
-    tag.textContent = V.over ? 'Game over' : mine ? 'Your turn' : (V.names[V.turn] || '') + '\'s turn';
+    tag.textContent = V.over ? 'Game over' : mine ? (V.names[V.turn] || 'Player') + ' · Your turn' : (V.names[V.turn] || '') + '\'s turn';
     var seats = [me].concat(V.order.filter(function (id) { return id !== me; }));
     var pend = {}; pending.forEach(function (p) { pend[p.x + ',' + p.y] = p; });
     var last = {}; (V.last || []).forEach(function (c) { last[c[0] + ',' + c[1]] = 1; });
@@ -405,3 +405,4 @@
   };
   App.wtTest = { check: check, view: function () { return V; }, words: function () { return { has: App.words.has }; }, LAYOUT: LAYOUT };
 })();
+

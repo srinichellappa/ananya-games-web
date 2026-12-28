@@ -1,2 +1,23 @@
 /* Original collection and self-contained local multiplayer games. */
 .s-creations{background:#fff0c9}.game-card[data-creator="ananya"] .gc-text b::after{content:'✦';color:#a7580d;font-size:.82em;margin-left:3px;vertical-align:top}.ag-embedded{overflow:hidden}.ag-embedded .topbar{flex:none}.ag-game-frame{flex:1;min-height:0;width:100%;border:0;border-radius:18px;background:var(--bg)}.gc-tricksticks{background:#bfe9f7}.gc-kettii{background:#ffe9a9}.gc-icon .ag-mini-cup{position:relative;width:50%;height:70%;border:3px solid #347d9a;border-radius:9px;background:#ffffff65;display:grid;grid-template-columns:repeat(3,1fr);align-content:start;padding:6px 3px;gap:1px}.ag-mini-cup i{display:block;aspect-ratio:1;border-radius:50%;background:var(--c);box-shadow:inset 0 2px 2px #ffffff65}.ag-mini-cup em{position:absolute;left:-17%;width:135%;height:4px;top:var(--y);background:var(--c);border-radius:4px;transform:rotate(var(--r))}.ag-mini-track{position:relative;width:76%;aspect-ratio:1;background:#fff9d9;border:2px solid #d1a94c;border-radius:50%}.ag-mini-track i{position:absolute;width:15%;aspect-ratio:1;background:var(--c);border:1px solid white;border-radius:50%;transform:translate(-50%,-50%)}.ag-mini-track b{position:absolute;inset:34%;background:#6c4cf1;border-radius:5px;color:#fff;font-size:15px;display:grid;place-items:center}
+
+/* Small additions to the existing classic interface. */
+.ag-player-settings{margin:0 0 12px;align-self:flex-start}
+.ag-name-label{display:block;text-align:left;font-weight:800;margin:10px 0}
+.ag-name-label .ag-name{display:block;width:100%;margin-top:4px}
+.gc-brainvita{background:#bdeee4}
+.bv-mini{display:grid;grid-template-columns:repeat(5,1fr);grid-template-rows:repeat(5,1fr);gap:2px;width:76%;aspect-ratio:1}
+.bv-mini i{background:radial-gradient(circle at 30% 25%,#fff,#56c6b5 30%,#13776f 75%);border-radius:50%}
+.bv-mini i.empty{background:#3c7774;box-shadow:inset 0 1px 3px #30514e}
+.bv-body{display:flex;justify-content:center;align-items:flex-start}
+.bv-card{width:100%;max-width:500px;text-align:center}
+.bv-counter{font-weight:800;color:#287a76}.bv-counter strong{font-size:35px;line-height:1}
+.bv-board{display:grid;grid-template-columns:repeat(7,1fr);grid-template-rows:repeat(7,1fr);gap:clamp(3px,1vw,7px);padding:12px;background:#315d61;border-radius:50%;aspect-ratio:1;width:100%;max-width:420px;margin:16px auto;box-sizing:border-box;box-shadow:inset 0 0 0 4px #79b6ae,0 6px 15px #1b263b25}
+.bv-hole{border:0;padding:0;min-width:0;min-height:0;border-radius:50%;background:#193b40;box-shadow:inset 0 3px 5px #122c30;cursor:pointer}
+.bv-hole.filled{background:radial-gradient(circle at 30% 22%,#e9fffb 0%,#70e5cb 24%,#2aad99 55%,#116a64 90%);box-shadow:0 2px 4px #102e32}
+.bv-hole.center:not(.filled){outline:2px dashed #f2d98f;outline-offset:-3px}
+.bv-hole.selected{outline:3px solid #ffdc72;outline-offset:1px}
+.bv-hole.legal{background:#486d55;outline:3px solid #b7f37f;outline-offset:-1px}
+.bv-hole:focus-visible{outline:3px solid #fff;outline-offset:1px}
+.bv-hole:disabled{opacity:1;cursor:default}
+.bv-status{min-height:3em;font-weight:800;color:#3b495f}

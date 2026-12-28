@@ -268,7 +268,7 @@
           (g.again.me ? 'Waiting for ' + esc(peer.name) + '…' : g.again.peer ? esc(peer.name) + ' wants a rematch!' : 'Play again') + '</button>' +
           '<button class="btn alt sb-leave">Stop</button></div></div>';
       } else {
-        h += '<div class="sb-status ' + (mine ? 'go' : '') + '">' + (g.busy ? 'Firing&hellip;' : g.msg && !mine ? g.msg : mine ? (g.msg ? g.msg + '<br>' : '') + '<b>Your turn — tap a square to fire!</b>' : esc(peer.name) + ' is aiming&hellip;') + '</div>';
+        h += '<div class="sb-status ' + (mine ? 'go' : '') + '">' + (g.busy ? 'Firing&hellip;' : g.msg && !mine ? g.msg : mine ? (g.msg ? g.msg + '<br>' : '') + '<b>' + esc(me.name) + ' · Your turn — tap a square to fire!</b>' : esc(peer.name) + ' is aiming&hellip;') + '</div>';
       }
       h += '<div class="sb-label">' + esc(peer.name) + '\'s sea</div>' + seaHtml('target') + fleetChips(g.theirSunk, true);
       h += '<div class="sb-lower"><div><div class="sb-label">Your fleet</div>' + seaHtml('mine') + '</div>' +
@@ -318,3 +318,4 @@
     homeSub: function () { var r = S.get('seabattle.record', null); return r ? r.wins + ' wins · ' + r.losses + ' losses' : ''; }
   };
 })();
+

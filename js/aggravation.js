@@ -218,7 +218,7 @@
       else if (L && L.cap) msg = '&#x1F4A5; ' + name(L.p) + ' aggravated ' + (L.cap[0] === meI ? 'you' : esc(st.ps[L.cap[0]].name)) + '! ';
       else if (L && L.path[L.path.length - 1] === MID) msg = '&#x2B50; ' + name(L.p) + ' went into the middle! ';
       if (L && !L.fin && L.p === st.turn && st.dice === 6) msg += 'A six — roll again! ';
-      msg += st.turn === meI ? '<b>Your turn — roll!</b>' : esc(st.ps[st.turn].name) + '\'s turn';
+      msg += st.turn === meI ? '<b>' + esc(st.ps[st.turn].name) + ' · Your turn — roll!</b>' : esc(st.ps[st.turn].name) + '\'s turn';
     }
     el.querySelector('.tg-status').innerHTML = msg;
     var canRoll = myTurn && st.phase === 'roll', rb = el.querySelector('.tg-roll');
@@ -377,3 +377,4 @@
   };
   App.aggravation = { game: game, options: options, rel: rel, start: start, N: N, MID: MID, HOME: HOME };
 })();
+

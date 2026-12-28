@@ -166,7 +166,7 @@
       else if (L && L.caps.length) msg = '&#x1F4A5; ' + esc(st.ps[L.p].name) + ' sent a puffin home! ';
       else if (L && L.to === 56) msg = '&#x1F3E0; ' + esc(st.ps[L.p].name) + ' got a puffin home! ';
       if (L && !L.fin && L.p === st.turn && (st.dice === 6 || L.caps.length || L.to === 56)) msg += 'Roll again! ';
-      msg += st.turn === meI ? '<b>Your turn — roll!</b>' : who + '\'s turn';
+      msg += st.turn === meI ? '<b>' + who + ' · Your turn — roll!</b>' : who + '\'s turn';
     }
     el.querySelector('.tg-status').innerHTML = msg;
     var canRoll = myTurn && st.phase === 'roll', rb = el.querySelector('.tg-roll');
@@ -271,3 +271,4 @@
   };
   App.ludo = { game: game, TRACK: TRACK, START: START, absOf: absOf };
 })();
+

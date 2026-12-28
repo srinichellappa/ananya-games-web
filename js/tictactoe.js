@@ -48,7 +48,7 @@
         return '<span class="tg-p' + (i === st.turn && !st.over ? ' on' : '') + '">' + mark(i, 'tt-mark') + esc(p.name) + (i === me && p.name !== 'You' ? ' (you)' : '') + '<b>' + st.wins[i] + (st.wins[i] === 1 ? ' win' : ' wins') + '</b></span>';
       }).join('') + (st.draws ? '<span class="tg-p"><b>' + st.draws + (st.draws === 1 ? ' draw' : ' draws') + '</b></span>' : '');
       el.querySelector('.tt-msg').innerHTML = st.over ? '<b>' + (won < 0 ? 'It\'s a draw!' : won === me ? '&#x1F3C6; You win!' : esc(st.ps[won].name) + ' wins!') + '</b>' :
-        st.turn === me ? '<b>Your turn — tap a square</b>' : esc(st.ps[st.turn].name) + ' is thinking&hellip;';
+        st.turn === me ? '<b>' + esc(st.ps[st.turn].name) + ' · Your turn — tap a square</b>' : esc(st.ps[st.turn].name) + ' is thinking&hellip;';
       el.querySelector('.tt-grid').innerHTML = st.b.map(function (v, i) {
         return '<button class="tt-c' + (i === st.last ? ' new' : '') + (st.line && st.line.indexOf(i) >= 0 ? ' win' : '') + '" data-i="' + i + '" aria-label="Square ' + (i + 1) + '"' +
           (v >= 0 || st.over || st.turn !== me ? ' disabled' : '') + '>' + (v >= 0 ? mark(v) : '') + '</button>';
@@ -64,3 +64,4 @@
   App.screens.ttt = { onShow: function () { game.show(); }, onHide: function () { game.hide(); }, homeSub: function () { return 'Three in a row'; } };
   App.ttt = { game: game };
 })();
+

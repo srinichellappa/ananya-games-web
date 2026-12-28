@@ -53,7 +53,7 @@
 
   // Colours for the "Today's pick" card on the home screen.
   var PICK_COLORS = {
-    tricksticks: ['#50b8d4','#217a9e'], kettii: ['#f3ac37','#b66b1a'], wordle: ['#5fc46a', '#2e9e4a'], bee: ['#ffc93c', '#e59a00'], crossword: ['#ffae5c', '#f0761a'], jumble: ['#5ab0ff', '#2678e3'],
+    brainvita: ['#42c3aa','#177d80'], tricksticks: ['#50b8d4','#217a9e'], kettii: ['#f3ac37','#b66b1a'], wordle: ['#5fc46a', '#2e9e4a'], bee: ['#ffc93c', '#e59a00'], crossword: ['#ffae5c', '#f0761a'], jumble: ['#5ab0ff', '#2678e3'],
     chess: ['#b08968', '#7f5539'], sudoku: ['#9c82ff', '#6e4fe8'], hangman: ['#2bc9a4', '#0e9f7e'],
     flags: ['#ff7a7a', '#e5484d'], capitals: ['#f56fa1', '#d63a78'], crossing: ['#ffb347', '#e5731a'],
     aurora: ['#3a5bd9', '#1d2a6e'], knock: ['#c77dff', '#6c4cf1'], volcano: ['#ff7a2a', '#b3261e'], darkwoods: ['#7d5ac9', '#2b2a5a'], muscat: ['#3a6ae5', '#c0392b'], arrival: ['#ffb31e', '#1f6a4a'], snakes: ['#2bb673', '#8a5a2a'], ttt: ['#ffb31e', '#6b5a8e'], ludo: ['#e5484d', '#2f7fd8'], aggravation: ['#d9a35f', '#9c6a2f'], fishing: ['#3aa0e8', '#1f6fb0']
@@ -61,7 +61,7 @@
   function refreshHome() {
     var h = new Date().getHours();
     document.getElementById('home-hello').textContent =
-      (h < 5 ? 'Hello, night owl' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + ',';
+      (h < 5 ? 'Hello, night owl' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + '!';
     document.getElementById('home-sky').textContent = h < 5 || h >= 21 ? '\u{1F319}' : h < 12 ? '\u2600\uFE0F' : h < 17 ? '\u{1F324}\uFE0F' : '\u{1F307}';
     // Today's pick rotates across all unique game titles, including friend games.
     var seen = new Set(); var tiles = Array.from(document.querySelectorAll('.home-shelf .game-card')).filter(function(t) { var id=t.getAttribute('data-go'); if(seen.has(id)) return false; seen.add(id); return true; });
@@ -83,7 +83,32 @@
   function todayKey(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function vibrate(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
 
-  window.App = { Store: Store, show: show, modal: modal, closeModal: closeModal, screens: screens,
+  // Shared, optional player nicknames. Player 1 is also the existing network nickname.
+  function cleanName(value) { return String(value || '').replace(/[~\x00-\x1f\x7f]/g, ' ').trim().slice(0, 20); }
+  function playerNames() {
+    var extra = Store.get('player.names', []); if (!Array.isArray(extra)) extra = [];
+    return [cleanName(Store.get('net.name', '')), cleanName(extra[0]), cleanName(extra[1]), cleanName(extra[2])];
+  }
+  function playerName(i) { return playerNames()[i] || 'Player ' + (i + 1); }
+  function setPlayerName(value) {
+    var name = cleanName(value);
+    Store.set('net.name', name);
+    if (window.App.Net) window.App.Net.me.name = name;
+    return name;
+  }
+  document.getElementById('player-settings').addEventListener('click', function () {
+    var names = playerNames();
+    var body = modal('<h2>Player names</h2><p>Optional nicknames for friends. Player 1 is your name on this device. Names stay on this device until you join a multiplayer game.</p>' +
+      names.map(function (name, i) { return '<label class="ag-name-label">Player ' + (i+1) + '<input class="net-name ag-name" maxlength="20" autocomplete="off" placeholder="Player ' + (i+1) + '" value="' + esc(name) + '"></label>'; }).join('') +
+      '<button class="btn" id="ag-save-names">Save names</button>');
+    body.querySelector('#ag-save-names').onclick = function () {
+      var values = Array.from(body.querySelectorAll('.ag-name')).map(function (input) { return cleanName(input.value); });
+      setPlayerName(values[0]); Store.set('player.names', values.slice(1)); closeModal();
+    };
+  });
+
+  window.App = { playerNames: playerNames, playerName: playerName, setPlayerName: setPlayerName, Store: Store, show: show, modal: modal, closeModal: closeModal, screens: screens,
     esc: esc, fmtTime: fmtTime, todayKey: todayKey, vibrate: vibrate, refreshHome: refreshHome };
   setTimeout(refreshHome, 0);
 })();
+

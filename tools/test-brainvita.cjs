@@ -1,0 +1,23 @@
+const assert=require('node:assert/strict');
+const {initial,destinations,jump,result}=require('../js/brainvita.js');
+const b=initial();
+assert.equal(b.filter(v=>v>=0).length,33);
+assert.equal(result(b).count,32);
+assert.equal(b[24],0);
+assert.deepEqual(b.flatMap((_,i)=>destinations(b,i).map(t=>[i,t])).sort((a,b)=>a[0]-b[0]),[[10,24],[22,24],[26,24],[38,24]]);
+assert.equal(jump(b,10,25),null);
+assert.equal(jump(b,20,21),null);
+const after=jump(b,10,24);
+assert.equal(result(after).count,31);
+assert.equal(b[10],1); // immutable snapshot for undo
+assert.equal(after[10],0);
+assert.equal(after[17],0);
+assert.equal(after[24],1);
+const end=b.map(v=>v<0?-1:0);end[24]=1;
+assert.deepEqual(result(end),{count:1,won:true,done:true});
+end[24]=0;end[10]=1;
+assert.deepEqual(result(end),{count:1,won:false,done:true});
+end[38]=1;
+assert.deepEqual(result(end),{count:2,won:false,done:true});
+assert.deepEqual(initial(),b);
+console.log('Brainvita: initial board, legal/illegal jumps, immutable undo, victory and stuck detection passed');

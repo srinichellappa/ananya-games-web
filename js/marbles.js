@@ -301,9 +301,9 @@ function register(web){
   }
   function render(){
     const bands=web&&s.phase==='bands',mine=myTurn()
-    row('players').innerHTML=s.ps.map((p,j)=>`<span class="m-player ${!s.over&&s.turn===j?'m-sel':''}">${dot(colors[web?p.color:j])}${j===me?'You':App.esc(p.name)} · ${web?s.cups[j].length:s.score[j]+'/6'}</span>`).join('')
+    row('players').innerHTML=s.ps.map((p,j)=>`<span class="m-player ${!s.over&&s.turn===j?'m-sel':''}">${dot(colors[web?p.color:j])}${App.esc(p.name)+(j===me?' (you)':'')} · ${web?s.cups[j].length:s.score[j]+'/6'}</span>`).join('')
     let hint=busy?'Waiting for the board…':!mine?`${s.ps[s.turn].name} is playing`:!web?'Select 1–3 in a line, then choose a direction':bands?`Band ${s.bands.length+1} of ${s.ps.length*(7-s.ps.length)} · Tap 3 or more pegs`:'Pick a marble and drag it onto the web'
-    if(s.over)hint=s.winner<0?s.note:'🏆 '+(s.winners||[s.winner]).map(j=>j===me?'You':s.ps[j].name).join(' & ')+(s.winners&&s.winners.length>1?' tie!':' · Winner!')
+    if(s.over)hint=s.winner<0?s.note:'🏆 '+(s.winners||[s.winner]).map(j=>s.ps[j].name+(j===me?' (you)':'')).join(' & ')+(s.winners&&s.winners.length>1?' tie!':' · Winner!')
     else if(web&&s.note)hint=s.note+' · '+hint
     row('hint').textContent=hint
     let controls=''
@@ -408,3 +408,4 @@ function register(web){
 }
 register(false);register(true)
 })();
+

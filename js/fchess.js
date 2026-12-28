@@ -176,7 +176,7 @@
     var c = g.chess, them = g.me === 'w' ? 'b' : 'w', bottom = flipped ? them : g.me, top = bottom === 'w' ? 'b' : 'w';
     var check = c.in_check() ? kingSq(c.turn()) : null;
     var name = function (col) { return (col === g.me ? esc(App.Net.me.name || 'You') + ' (you)' : esc(peer.name)) + (col === 'w' ? ' · White' : ' · Black'); };
-    tag.textContent = g.over ? 'Game over' : myTurn() ? 'Your move' : peer.name + '\'s move';
+    tag.textContent = g.over ? 'Game over' : myTurn() ? (App.Net.me.name || 'Player') + ' · Your move' : peer.name + '\'s move';
 
     var sq = '';
     for (var row = 0; row < 8; row++) for (var col = 0; col < 8; col++) {
@@ -266,3 +266,4 @@
     homeSub: function () { var r = S.get('fchess.record', null); return r ? r.win + ' wins · ' + r.loss + ' losses · ' + r.draw + ' draws' : ''; }
   };
 })();
+

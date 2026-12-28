@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Ananya Games</title>
 <link rel="stylesheet" href="css/app.css">
-<link rel="stylesheet" href="css/creations.css">
+<link rel="stylesheet" href="css/creations.css?v=final1">
 </head>
 <body>
 
@@ -14,11 +14,12 @@
   <header class="home-head">
     <div class="hh-text">
       <div class="home-hello" id="home-hello">Hello,</div>
-      <h1>Ananya</h1>
+      <h1>Let’s play!</h1>
       <p class="home-sub">What shall we play today?</p>
     </div>
     <div class="hh-sky" id="home-sky">&#x2600;&#xFE0F;</div>
   </header>
+  <button class="seg ag-player-settings" id="player-settings">✎ Player names</button>
   <button class="home-pick" id="home-pick" data-go="wordle">
     <div class="hp-text"><small>&#x2B50; Today's pick</small><b id="home-pick-name">Wordle</b><span class="hp-play">Play &#x25B6;</span></div>
     <div class="hp-icon" id="home-pick-icon"></div>
@@ -77,6 +78,7 @@
   <div class="home-shelf s-brain">
     <div class="home-sec">&#x1F9E0; Puzzles</div>
     <div class="home-cards">
+      <button class="game-card c-brainvita" data-go="brainvita"><div class="gc-icon gc-brainvita"><span class="bv-mini"><i style="grid-row:1;grid-column:2"></i><i style="grid-row:1;grid-column:3"></i><i style="grid-row:1;grid-column:4"></i><i style="grid-row:2;grid-column:1"></i><i style="grid-row:2;grid-column:2"></i><i style="grid-row:2;grid-column:3"></i><i style="grid-row:2;grid-column:4"></i><i style="grid-row:2;grid-column:5"></i><i style="grid-row:3;grid-column:1"></i><i style="grid-row:3;grid-column:2"></i><i class="empty" style="grid-row:3;grid-column:3"></i><i style="grid-row:3;grid-column:4"></i><i style="grid-row:3;grid-column:5"></i><i style="grid-row:4;grid-column:1"></i><i style="grid-row:4;grid-column:2"></i><i style="grid-row:4;grid-column:3"></i><i style="grid-row:4;grid-column:4"></i><i style="grid-row:4;grid-column:5"></i><i style="grid-row:5;grid-column:2"></i><i style="grid-row:5;grid-column:3"></i><i style="grid-row:5;grid-column:4"></i></span></div><div class="gc-text"><b>Brainvita</b><small>Jump marbles · Leave just one</small></div></button>
       <button class="game-card c-chess" data-go="chess">
         <div class="gc-icon gc-chess"><svg viewBox="0 0 40 40"><use href="#wn"/></svg></div>
         <div class="gc-text"><b>Chess</b><small id="home-chess-sub">Play the computer or solve puzzles</small></div>
@@ -637,6 +639,18 @@
 
 <section id="screen-tricksticks" class="screen ag-embedded"><div class="topbar"><button class="tb-btn" data-back aria-label="Back to games">‹</button><div class="tb-title">Trick Sticks (KerPlunk)</div><span class="tb-tag">2–4 players</span></div><iframe id="frame-tricksticks" class="ag-game-frame" title="Trick Sticks game" src="about:blank"></iframe></section>
 <section id="screen-kettii" class="screen ag-embedded"><div class="topbar"><button class="tb-btn" data-back aria-label="Back to games">‹</button><div class="tb-title">Kettii</div><span class="tb-tag">2–4 players</span></div><iframe id="frame-kettii" class="ag-game-frame" title="Kettii game" src="about:blank"></iframe></section>
+<section id="screen-brainvita" class="screen">
+  <div class="topbar"><button class="tb-btn" data-back aria-label="Back to games">‹</button><div class="tb-title">Brainvita</div><span class="tb-tag">Solo</span></div>
+  <div class="q-body bv-body">
+    <div class="q-card bv-card">
+      <div class="bv-counter"><strong id="bv-count">32</strong> marbles left</div>
+      <p class="q-intro">Jump over a marble into an empty hole. Leave just one in the center!</p>
+      <div id="bv-board" class="bv-board" aria-label="Brainvita board"></div>
+      <p id="bv-status" class="bv-status" role="status"></p>
+      <div class="btn-row"><button id="bv-undo" class="btn alt">Undo</button><button id="bv-restart" class="btn">Restart</button></div>
+    </div>
+  </div>
+</section>
 <!-- ============ MODAL ============ -->
 <div id="modal" class="modal hidden">
   <div class="modal-card">
@@ -655,7 +669,8 @@
 <script src="js/puzzles.js"></script>
 <script src="js/chess-puzzles.js"></script>
 <script src="js/pawngame.js"></script>
-<script src="js/app.js"></script>
+<script src="js/app.js?v=final1"></script>
+<script src="js/brainvita.js?v=final1"></script>
 <script src="js/wordle.js"></script>
 <script src="js/chessui.js"></script>
 <script src="js/sudoku.js"></script>
@@ -681,22 +696,23 @@
 <script src="js/arrival.js"></script>
 <script src="js/fishing.js"></script>
 <script src="js/online.js"></script>
-<script src="js/net.js"></script>
-<script src="js/seabattle.js"></script>
-<script src="js/wordtiles.js"></script>
+<script src="js/net.js?v=final1"></script>
+<script src="js/seabattle.js?v=final1"></script>
+<script src="js/wordtiles.js?v=final1"></script>
 <script src="js/duel-questions.js"></script>
 <script src="js/duel-data.js"></script>
 <script src="js/duel-epics.js"></script>
 <script src="js/duel.js"></script>
-<script src="js/fchess.js"></script>
+<script src="js/fchess.js?v=final1"></script>
 <script src="js/boggle.js"></script>
-<script src="js/turnroom.js?v=marbles1"></script>
-<script src="js/snakes.js?v=marbles1"></script>
-<script src="js/ludo.js"></script>
-<script src="js/aggravation.js"></script>
-<script src="js/tictactoe.js"></script>
-<script src="js/marbles.js?v=marbles1"></script>
+<script src="js/turnroom.js?v=final1"></script>
+<script src="js/snakes.js?v=final1"></script>
+<script src="js/ludo.js?v=final1"></script>
+<script src="js/aggravation.js?v=final1"></script>
+<script src="js/tictactoe.js?v=final1"></script>
+<script src="js/marbles.js?v=final1"></script>
 <script src="js/knock.js"></script>
-<script src="js/creations.js"></script>
+<script src="js/creations.js?v=final1"></script>
 </body>
 </html>
+
