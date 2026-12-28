@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Ananya Games</title>
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/creations.css">
+<link rel="stylesheet" href="css/web-home.css">
 </head>
 <body>
 
@@ -13,7 +15,7 @@
   <header class="home-head">
     <div class="hh-text">
       <div class="home-hello" id="home-hello">Hello,</div>
-      <h1>Ananya</h1>
+      <h1>Ananya Games<span class="title-star" aria-hidden="true">✦</span></h1>
       <p class="home-sub">What shall we play today?</p>
     </div>
     <div class="hh-sky" id="home-sky">&#x2600;&#xFE0F;</div>
@@ -22,6 +24,32 @@
     <div class="hp-text"><small>&#x2B50; Today's pick</small><b id="home-pick-name">Wordle</b><span class="hp-play">Play &#x25B6;</span></div>
     <div class="hp-icon" id="home-pick-icon"></div>
   </button>
+  <div class="ag-home-tools"><div class="ag-filters" aria-label="Game collections"><button class="ag-filter on" data-home-filter="all" aria-pressed="true">All games</button><button class="ag-filter" data-home-filter="creations" aria-pressed="false">✨ Ananya’s Creations</button><button class="ag-filter" data-home-filter="friends" aria-pressed="false">Play with a friend</button><button class="ag-filter" data-home-filter="adv" aria-pressed="false">Adventures</button><button class="ag-filter" data-home-filter="words" aria-pressed="false">Words</button><button class="ag-filter" data-home-filter="brain" aria-pressed="false">Puzzles</button><button class="ag-filter" data-home-filter="world" aria-pressed="false">Around the world</button></div><label class="ag-search"><span aria-hidden="true">⌕</span><input id="ag-search" type="search" placeholder="Find a game" aria-label="Find a game"></label></div><div id="ag-results" class="ag-results" role="status" hidden>No matching games. Try a different search.</div><div class="ag-shelves"><div class="home-shelf s-creations"><div class="home-sec">✨ Ananya’s Creations</div><div class="home-cards"><button class="game-card c-aurora" data-go="aurora" data-creator="ananya">
+        <div class="gc-icon gc-aurora"><svg viewBox="0 0 100 100"><path d="M0 34 Q25 18 50 30 T100 26 V48 Q75 40 50 50 T0 52Z" fill="#00ff96" opacity=".55"/><path d="M0 48 Q30 38 55 50 T100 44 V60 Q70 56 50 64 T0 66Z" fill="#7cc8ff" opacity=".5"/><circle cx="50" cy="66" r="17" fill="#1d2340"/><ellipse cx="54" cy="68" rx="12" ry="13" fill="#fff"/><circle cx="56" cy="62" r="3" fill="#1b1b2a"/><path d="M63 64 L76 69 L63 73Z" fill="#ff8a1f"/><path d="M53 76 l2 4 4 .5-3 2.5 1 4-4-2-4 2 1-4-3-2.5 4-.5z" fill="#ffd23f"/></svg></div>
+        <div class="gc-text"><b>Aurora Rescue</b><small>Ananya's adventure game</small></div>
+      </button>
+      <button class="game-card c-volcano" data-go="volcano" data-creator="ananya">
+        <div class="gc-icon gc-volcano"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#3a1610"/><path d="M8 100 L40 34 L48 30 L56 34 L92 100Z" fill="#2a1511"/><path d="M40 34 L48 30 L56 34 L52 38 L48 35 L44 38Z" fill="#ff7a2a"/><path d="M47 37 C44 55 52 66 46 82 C44 90 48 96 47 100 H51 C53 94 49 88 51 82 C56 66 49 55 49 37Z" fill="#ffb02e"/><circle cx="34" cy="16" r="5" fill="#ff5a1f" opacity=".8"/><circle cx="60" cy="10" r="4" fill="#ffb02e" opacity=".8"/><circle cx="70" cy="22" r="3" fill="#ff5a1f" opacity=".7"/><path d="M0 88 Q25 80 50 88 T100 86 V100 H0Z" fill="#ff5a1f"/></svg></div>
+        <div class="gc-text"><b>Volcano World</b><small>Puffin Star's journey to Aurora</small></div>
+      </button>
+      <button class="game-card c-darkwoods" data-go="darkwoods" data-creator="ananya">
+        <div class="gc-icon gc-darkwoods"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#12142a"/><path d="M0 30 Q30 18 55 28 T100 22 V40 Q70 34 50 42 T0 44Z" fill="#50ffbe" opacity=".35"/><circle cx="78" cy="16" r="7" fill="#fff6d0"/><path d="M4 100 L16 46 L28 100Z M76 100 L88 50 L100 100Z" fill="#1e3a24"/><rect x="34" y="44" width="32" height="46" rx="16" fill="#3a2a5a"/><rect x="38" y="48" width="24" height="42" rx="12" fill="#7d5ac9"/><path d="M50 54 l3 7 7.5 .6-5.7 4.9 1.8 7.3-6.6-4-6.6 4 1.8-7.3-5.7-4.9 7.5-.6z" fill="#ffd23f"/><rect x="0" y="90" width="100" height="10" fill="#2b2233"/><rect x="0" y="88" width="100" height="4" fill="#3f7a3a"/></svg></div>
+        <div class="gc-text"><b>Dark Woods</b><small>Star Doors · Snow · Spider Web</small></div>
+      </button>
+      <button class="game-card c-muscat" data-go="muscat" data-creator="ananya">
+        <div class="gc-icon gc-muscat"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#7cc4ff"/><circle cx="80" cy="18" r="9" fill="#ffe27a"/><path d="M0 74 H100 V100 H0Z" fill="#9aa8b8"/><path d="M0 74 H100 V78 H0Z" fill="#c8d2de"/><g transform="translate(52 30) rotate(-14)"><ellipse cx="0" cy="0" rx="34" ry="7" fill="#fff"/><path d="M-6 0 L12 0 L-8 20Z" fill="#dfe6f0"/><path d="M-22 -2 L-34 -18 L-28 -1Z" fill="#e5303a"/><rect x="-22" y="1" width="50" height="2" fill="#3a6ae5"/></g><circle cx="30" cy="60" r="13" fill="#1d2340"/><ellipse cx="33" cy="62" rx="9" ry="10" fill="#fff"/><circle cx="35" cy="57" r="2.4" fill="#1b1b2a"/><path d="M41 58 L52 62 L41 65Z" fill="#ff8a1f"/><rect x="58" y="56" width="20" height="16" rx="3" fill="#e5484d"/><path d="M64 56 V51 H72 V56" stroke="#3a3f46" stroke-width="2" fill="none"/><circle cx="62" cy="74" r="2" fill="#2a2e34"/><circle cx="74" cy="74" r="2" fill="#2a2e34"/></svg></div>
+        <div class="gc-text"><b>Muscat Trip</b><small>Through the airport to Muscat</small></div>
+      </button>
+      <button class="game-card c-arrival" data-go="arrival" data-creator="ananya">
+        <div class="gc-icon gc-arrival"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#8fc8f4"/><path d="M0 62 Q20 40 40 52 T80 44 T100 50 V70 H0Z" fill="#b89a7a"/><rect y="70" width="100" height="30" fill="#8a8378"/><rect x="8" y="58" width="50" height="22" rx="5" fill="#ffc81e"/><rect x="18" y="50" width="30" height="12" rx="4" fill="#ffc81e"/><rect x="22" y="52" width="10" height="8" fill="#bfe0ff"/><rect x="35" y="52" width="10" height="8" fill="#bfe0ff"/><circle cx="18" cy="81" r="5" fill="#2a2e34"/><circle cx="48" cy="81" r="5" fill="#2a2e34"/><g transform="translate(64 22) rotate(12)"><ellipse rx="26" ry="5" fill="#fff"/><path d="M-4 0 L8 0 L-6 14Z" fill="#dfe6f0"/><path d="M-17 -1 L-26 -12 L-21 0Z" fill="#e5303a"/></g><circle cx="76" cy="70" r="11" fill="#191923"/><ellipse cx="79" cy="72" rx="7" ry="8" fill="#fff"/><circle cx="80" cy="67" r="2" fill="#1b1b2a"/><path d="M85 68 L94 71 L85 74Z" fill="#ff8a1f"/></svg></div>
+        <div class="gc-text"><b>Arrival at Muscat</b><small>From the plane to the taxis</small></div>
+      </button>
+      <button class="game-card c-fishing" data-go="fishing" data-creator="ananya">
+        <div class="gc-icon gc-fishing"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#9fd2f5"/><rect y="52" width="100" height="48" fill="#2286cc"/><path d="M0 54 Q12 50 25 54 T50 54 T75 54 T100 54" stroke="#aee3ff" stroke-width="3" fill="none"/><circle cx="30" cy="38" r="12" fill="#1d2340"/><ellipse cx="32" cy="40" rx="8" ry="9" fill="#fff"/><circle cx="34" cy="35" r="2.2" fill="#1b1b2a"/><path d="M40 37 L48 40 L40 43Z" fill="#ff8a1f"/><path d="M36 44 L70 14" stroke="#7a4a22" stroke-width="3.5" stroke-linecap="round"/><path d="M70 14 L72 72" stroke="#fff" stroke-width="1.3"/><circle cx="72" cy="66" r="3" fill="#ff5050"/><ellipse cx="60" cy="82" rx="11" ry="6" fill="#ffdc46"/><path d="M49 82 L42 76 L42 88Z" fill="#ffdc46"/><circle cx="66" cy="80" r="1.6" fill="#14192a"/></svg></div>
+        <div class="gc-text"><b>Puffin Port Fishing</b><small>Blacky goes fishing</small></div>
+      </button>
+      <button class="game-card c-tricksticks" data-go="tricksticks" data-creator="ananya"><div class="gc-icon gc-tricksticks"><span class="ag-mini-cup"><i style="--c:#e5484d"></i><i style="--c:#2f7fd8"></i><i style="--c:#2bb673"></i><i style="--c:#f5b800"></i><i style="--c:#e5484d"></i><i style="--c:#2f7fd8"></i><i style="--c:#2bb673"></i><i style="--c:#f5b800"></i><i style="--c:#e5484d"></i><em style="--c:#e5484d;--y:49%;--r:-13deg"></em><em style="--c:#2f7fd8;--y:58%;--r:13deg"></em><em style="--c:#2bb673;--y:67%;--r:-13deg"></em><em style="--c:#f5b800;--y:76%;--r:13deg"></em><em style="--c:#e5484d;--y:85%;--r:-13deg"></em></span></div><div class="gc-text"><b>Trick Sticks (KerPlunk)</b><small>Pull sticks • 2–4 players</small></div></button>
+      <button class="game-card c-kettii" data-go="kettii" data-creator="ananya"><div class="gc-icon gc-kettii"><span class="ag-mini-track"><i style="left:88%;top:50%;--c:#e5484d"></i><i style="left:82.90896534380867%;top:69%;--c:#ddc48d"></i><i style="left:69%;top:82.90896534380866%;--c:#ddc48d"></i><i style="left:50%;top:88%;--c:#2f7fd8"></i><i style="left:31.000000000000007%;top:82.90896534380867%;--c:#ddc48d"></i><i style="left:17.091034656191326%;top:69%;--c:#ddc48d"></i><i style="left:12%;top:50.00000000000001%;--c:#2bb673"></i><i style="left:17.091034656191326%;top:31.00000000000001%;--c:#ddc48d"></i><i style="left:30.999999999999982%;top:17.09103465619134%;--c:#ddc48d"></i><i style="left:49.99999999999999%;top:12%;--c:#f5b800"></i><i style="left:69%;top:17.091034656191333%;--c:#ddc48d"></i><i style="left:82.90896534380866%;top:30.999999999999982%;--c:#ddc48d"></i><b>★</b></span></div><div class="gc-text"><b>Kettii</b><small>Race three pieces home • 2–4 players</small></div></button></div></div>
   <div class="home-shelf s-words">
     <div class="home-sec">&#x1F4DD; Word games</div>
     <div class="home-cards">
@@ -84,27 +112,27 @@
   <div class="home-shelf s-adv">
     <div class="home-sec">&#x1F427; Adventures</div>
     <div class="home-cards">
-      <button class="game-card c-aurora" data-go="aurora">
+      <button class="game-card c-aurora" data-go="aurora" data-creator="ananya">
         <div class="gc-icon gc-aurora"><svg viewBox="0 0 100 100"><path d="M0 34 Q25 18 50 30 T100 26 V48 Q75 40 50 50 T0 52Z" fill="#00ff96" opacity=".55"/><path d="M0 48 Q30 38 55 50 T100 44 V60 Q70 56 50 64 T0 66Z" fill="#7cc8ff" opacity=".5"/><circle cx="50" cy="66" r="17" fill="#1d2340"/><ellipse cx="54" cy="68" rx="12" ry="13" fill="#fff"/><circle cx="56" cy="62" r="3" fill="#1b1b2a"/><path d="M63 64 L76 69 L63 73Z" fill="#ff8a1f"/><path d="M53 76 l2 4 4 .5-3 2.5 1 4-4-2-4 2 1-4-3-2.5 4-.5z" fill="#ffd23f"/></svg></div>
         <div class="gc-text"><b>Aurora Rescue</b><small id="home-aurora-sub">Ananya's adventure game</small></div>
       </button>
-      <button class="game-card c-volcano" data-go="volcano">
+      <button class="game-card c-volcano" data-go="volcano" data-creator="ananya">
         <div class="gc-icon gc-volcano"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#3a1610"/><path d="M8 100 L40 34 L48 30 L56 34 L92 100Z" fill="#2a1511"/><path d="M40 34 L48 30 L56 34 L52 38 L48 35 L44 38Z" fill="#ff7a2a"/><path d="M47 37 C44 55 52 66 46 82 C44 90 48 96 47 100 H51 C53 94 49 88 51 82 C56 66 49 55 49 37Z" fill="#ffb02e"/><circle cx="34" cy="16" r="5" fill="#ff5a1f" opacity=".8"/><circle cx="60" cy="10" r="4" fill="#ffb02e" opacity=".8"/><circle cx="70" cy="22" r="3" fill="#ff5a1f" opacity=".7"/><path d="M0 88 Q25 80 50 88 T100 86 V100 H0Z" fill="#ff5a1f"/></svg></div>
         <div class="gc-text"><b>Volcano World</b><small id="home-volcano-sub">Puffin Star's journey to Aurora</small></div>
       </button>
-      <button class="game-card c-darkwoods" data-go="darkwoods">
+      <button class="game-card c-darkwoods" data-go="darkwoods" data-creator="ananya">
         <div class="gc-icon gc-darkwoods"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#12142a"/><path d="M0 30 Q30 18 55 28 T100 22 V40 Q70 34 50 42 T0 44Z" fill="#50ffbe" opacity=".35"/><circle cx="78" cy="16" r="7" fill="#fff6d0"/><path d="M4 100 L16 46 L28 100Z M76 100 L88 50 L100 100Z" fill="#1e3a24"/><rect x="34" y="44" width="32" height="46" rx="16" fill="#3a2a5a"/><rect x="38" y="48" width="24" height="42" rx="12" fill="#7d5ac9"/><path d="M50 54 l3 7 7.5 .6-5.7 4.9 1.8 7.3-6.6-4-6.6 4 1.8-7.3-5.7-4.9 7.5-.6z" fill="#ffd23f"/><rect x="0" y="90" width="100" height="10" fill="#2b2233"/><rect x="0" y="88" width="100" height="4" fill="#3f7a3a"/></svg></div>
         <div class="gc-text"><b>Dark Woods</b><small id="home-darkwoods-sub">Star Doors · Snow · Spider Web</small></div>
       </button>
-      <button class="game-card c-muscat" data-go="muscat">
+      <button class="game-card c-muscat" data-go="muscat" data-creator="ananya">
         <div class="gc-icon gc-muscat"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#7cc4ff"/><circle cx="80" cy="18" r="9" fill="#ffe27a"/><path d="M0 74 H100 V100 H0Z" fill="#9aa8b8"/><path d="M0 74 H100 V78 H0Z" fill="#c8d2de"/><g transform="translate(52 30) rotate(-14)"><ellipse cx="0" cy="0" rx="34" ry="7" fill="#fff"/><path d="M-6 0 L12 0 L-8 20Z" fill="#dfe6f0"/><path d="M-22 -2 L-34 -18 L-28 -1Z" fill="#e5303a"/><rect x="-22" y="1" width="50" height="2" fill="#3a6ae5"/></g><circle cx="30" cy="60" r="13" fill="#1d2340"/><ellipse cx="33" cy="62" rx="9" ry="10" fill="#fff"/><circle cx="35" cy="57" r="2.4" fill="#1b1b2a"/><path d="M41 58 L52 62 L41 65Z" fill="#ff8a1f"/><rect x="58" y="56" width="20" height="16" rx="3" fill="#e5484d"/><path d="M64 56 V51 H72 V56" stroke="#3a3f46" stroke-width="2" fill="none"/><circle cx="62" cy="74" r="2" fill="#2a2e34"/><circle cx="74" cy="74" r="2" fill="#2a2e34"/></svg></div>
         <div class="gc-text"><b>Muscat Trip</b><small id="home-muscat-sub">Through the airport to Muscat</small></div>
       </button>
-      <button class="game-card c-arrival" data-go="arrival">
+      <button class="game-card c-arrival" data-go="arrival" data-creator="ananya">
         <div class="gc-icon gc-arrival"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#8fc8f4"/><path d="M0 62 Q20 40 40 52 T80 44 T100 50 V70 H0Z" fill="#b89a7a"/><rect y="70" width="100" height="30" fill="#8a8378"/><rect x="8" y="58" width="50" height="22" rx="5" fill="#ffc81e"/><rect x="18" y="50" width="30" height="12" rx="4" fill="#ffc81e"/><rect x="22" y="52" width="10" height="8" fill="#bfe0ff"/><rect x="35" y="52" width="10" height="8" fill="#bfe0ff"/><circle cx="18" cy="81" r="5" fill="#2a2e34"/><circle cx="48" cy="81" r="5" fill="#2a2e34"/><g transform="translate(64 22) rotate(12)"><ellipse rx="26" ry="5" fill="#fff"/><path d="M-4 0 L8 0 L-6 14Z" fill="#dfe6f0"/><path d="M-17 -1 L-26 -12 L-21 0Z" fill="#e5303a"/></g><circle cx="76" cy="70" r="11" fill="#191923"/><ellipse cx="79" cy="72" rx="7" ry="8" fill="#fff"/><circle cx="80" cy="67" r="2" fill="#1b1b2a"/><path d="M85 68 L94 71 L85 74Z" fill="#ff8a1f"/></svg></div>
         <div class="gc-text"><b>Arrival at Muscat</b><small id="home-arrival-sub">From the plane to the taxis</small></div>
       </button>
-      <button class="game-card c-fishing" data-go="fishing">
+      <button class="game-card c-fishing" data-go="fishing" data-creator="ananya">
         <div class="gc-icon gc-fishing"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#9fd2f5"/><rect y="52" width="100" height="48" fill="#2286cc"/><path d="M0 54 Q12 50 25 54 T50 54 T75 54 T100 54" stroke="#aee3ff" stroke-width="3" fill="none"/><circle cx="30" cy="38" r="12" fill="#1d2340"/><ellipse cx="32" cy="40" rx="8" ry="9" fill="#fff"/><circle cx="34" cy="35" r="2.2" fill="#1b1b2a"/><path d="M40 37 L48 40 L40 43Z" fill="#ff8a1f"/><path d="M36 44 L70 14" stroke="#7a4a22" stroke-width="3.5" stroke-linecap="round"/><path d="M70 14 L72 72" stroke="#fff" stroke-width="1.3"/><circle cx="72" cy="66" r="3" fill="#ff5050"/><ellipse cx="60" cy="82" rx="11" ry="6" fill="#ffdc46"/><path d="M49 82 L42 76 L42 88Z" fill="#ffdc46"/><circle cx="66" cy="80" r="1.6" fill="#14192a"/></svg></div>
         <div class="gc-text"><b>Puffin Port Fishing</b><small id="home-fishing-sub">Blacky goes fishing</small></div>
       </button>
@@ -157,9 +185,11 @@
         <div class="gc-icon gc-ttt"><svg viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff3d1"/><path d="M39 18V82M61 18V82M18 39H82M18 61H82" stroke="#6b5a8e" stroke-width="4" stroke-linecap="round"/><path d="M22 22L33 33M33 22L22 33M45 45L56 56M56 45L45 56M67 67L78 78M78 67L67 78" stroke="#e5484d" stroke-width="5" stroke-linecap="round"/><g fill="none" stroke="#2f7fd8" stroke-width="5"><circle cx="72" cy="28" r="6.5"/><circle cx="28" cy="72" r="6.5"/></g></svg></div>
         <div class="gc-text"><b>Tic-Tac-Toe</b><small id="home-ttt-sub">Three in a row</small></div>
       </button>
+    <button class="game-card c-tricksticks" data-go="tricksticks" data-creator="ananya"><div class="gc-icon gc-tricksticks"><span class="ag-mini-cup"><i style="--c:#e5484d"></i><i style="--c:#2f7fd8"></i><i style="--c:#2bb673"></i><i style="--c:#f5b800"></i><i style="--c:#e5484d"></i><i style="--c:#2f7fd8"></i><i style="--c:#2bb673"></i><i style="--c:#f5b800"></i><i style="--c:#e5484d"></i><em style="--c:#e5484d;--y:49%;--r:-13deg"></em><em style="--c:#2f7fd8;--y:58%;--r:13deg"></em><em style="--c:#2bb673;--y:67%;--r:-13deg"></em><em style="--c:#f5b800;--y:76%;--r:13deg"></em><em style="--c:#e5484d;--y:85%;--r:-13deg"></em></span></div><div class="gc-text"><b>Trick Sticks (KerPlunk)</b><small id="home-tricksticks-sub">Pull sticks • 2–4 players</small></div></button>
+      <button class="game-card c-kettii" data-go="kettii" data-creator="ananya"><div class="gc-icon gc-kettii"><span class="ag-mini-track"><i style="left:88%;top:50%;--c:#e5484d"></i><i style="left:82.90896534380867%;top:69%;--c:#ddc48d"></i><i style="left:69%;top:82.90896534380866%;--c:#ddc48d"></i><i style="left:50%;top:88%;--c:#2f7fd8"></i><i style="left:31.000000000000007%;top:82.90896534380867%;--c:#ddc48d"></i><i style="left:17.091034656191326%;top:69%;--c:#ddc48d"></i><i style="left:12%;top:50.00000000000001%;--c:#2bb673"></i><i style="left:17.091034656191326%;top:31.00000000000001%;--c:#ddc48d"></i><i style="left:30.999999999999982%;top:17.09103465619134%;--c:#ddc48d"></i><i style="left:49.99999999999999%;top:12%;--c:#f5b800"></i><i style="left:69%;top:17.091034656191333%;--c:#ddc48d"></i><i style="left:82.90896534380866%;top:30.999999999999982%;--c:#ddc48d"></i><b>★</b></span></div><div class="gc-text"><b>Kettii</b><small id="home-kettii-sub">Race three pieces home • 2–4 players</small></div></button>
     </div>
   </div>
-  <footer class="home-foot">Made with love by Dad &#x2764;&#xFE0F;</footer>
+  </div><footer class="home-foot">Made with love by Dad &#x2764;&#xFE0F;</footer>
 </section>
 
 <!-- ============ WORDLE ============ -->
@@ -606,6 +636,8 @@
   <div class="q-body" id="kk-body"></div>
 </section>
 
+<section id="screen-tricksticks" class="screen ag-embedded"><div class="topbar"><button class="tb-btn" data-back aria-label="Back to games">‹</button><div class="tb-title">Trick Sticks (KerPlunk)</div><span class="tb-tag">2–4 players</span></div><iframe id="frame-tricksticks" class="ag-game-frame" title="Trick Sticks game" src="about:blank"></iframe></section>
+<section id="screen-kettii" class="screen ag-embedded"><div class="topbar"><button class="tb-btn" data-back aria-label="Back to games">‹</button><div class="tb-title">Kettii</div><span class="tb-tag">2–4 players</span></div><iframe id="frame-kettii" class="ag-game-frame" title="Kettii game" src="about:blank"></iframe></section>
 <!-- ============ MODAL ============ -->
 <div id="modal" class="modal hidden">
   <div class="modal-card">
@@ -666,5 +698,6 @@
 <script src="js/tictactoe.js"></script>
 <script src="js/marbles.js?v=marbles1"></script>
 <script src="js/knock.js"></script>
+<script src="js/creations.js"></script>
 </body>
 </html>

@@ -53,7 +53,7 @@
 
   // Colours for the "Today's pick" card on the home screen.
   var PICK_COLORS = {
-    wordle: ['#5fc46a', '#2e9e4a'], bee: ['#ffc93c', '#e59a00'], crossword: ['#ffae5c', '#f0761a'], jumble: ['#5ab0ff', '#2678e3'],
+    tricksticks: ['#50b8d4','#217a9e'], kettii: ['#f3ac37','#b66b1a'], wordle: ['#5fc46a', '#2e9e4a'], bee: ['#ffc93c', '#e59a00'], crossword: ['#ffae5c', '#f0761a'], jumble: ['#5ab0ff', '#2678e3'],
     chess: ['#b08968', '#7f5539'], sudoku: ['#9c82ff', '#6e4fe8'], hangman: ['#2bc9a4', '#0e9f7e'],
     flags: ['#ff7a7a', '#e5484d'], capitals: ['#f56fa1', '#d63a78'], crossing: ['#ffb347', '#e5731a'],
     aurora: ['#3a5bd9', '#1d2a6e'], knock: ['#c77dff', '#6c4cf1'], volcano: ['#ff7a2a', '#b3261e'], darkwoods: ['#7d5ac9', '#2b2a5a'], muscat: ['#3a6ae5', '#c0392b'], arrival: ['#ffb31e', '#1f6a4a'], snakes: ['#2bb673', '#8a5a2a'], ttt: ['#ffb31e', '#6b5a8e'], ludo: ['#e5484d', '#2f7fd8'], aggravation: ['#d9a35f', '#9c6a2f'], fishing: ['#3aa0e8', '#1f6fb0']
@@ -63,8 +63,8 @@
     document.getElementById('home-hello').textContent =
       (h < 5 ? 'Hello, night owl' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + ',';
     document.getElementById('home-sky').textContent = h < 5 || h >= 21 ? '\u{1F319}' : h < 12 ? '\u2600\uFE0F' : h < 17 ? '\u{1F324}\uFE0F' : '\u{1F307}';
-    // Today's pick: a different single-player game each day.
-    var tiles = document.querySelectorAll('.home-shelf:not(.s-friends) .game-card');
+    // Today's pick rotates across all unique game titles, including friend games.
+    var seen = new Set(); var tiles = Array.from(document.querySelectorAll('.home-shelf .game-card')).filter(function(t) { var id=t.getAttribute('data-go'); if(seen.has(id)) return false; seen.add(id); return true; });
     var day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000);
     var t = tiles[day % tiles.length], id = t.getAttribute('data-go'), col = PICK_COLORS[id] || ['#9c82ff', '#6e4fe8'];
     var pick = document.getElementById('home-pick');
