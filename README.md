@@ -3,7 +3,10 @@
 Play or install at **https://ananyagames.eyunni.family/** (GitHub Pages).
 Open in Chrome/Edge and choose Install, or use Safari Share → Add to Home Screen on iPhone/iPad.
 The installed app uses the same site and local browser profile. Once “Ready for offline play” appears,
-single-device games are cached locally. A new release activates when all old game windows close.
+single-device games are cached locally. The home screen displays its actual build number and
+content fingerprint. Tap **Check for updates** while online; after a new static cache finishes
+downloading, tap **Apply update** to restart. If another game window is open, close it first.
+The updater does not clear local progress, nicknames, online codes or family pairing.
 
 ## Play with friends
 

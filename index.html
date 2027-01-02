@@ -8,6 +8,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
 <meta name="theme-color" content="#7b5cff">
+<meta name="ananya-version" content="__PWA_RELEASE__">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/creations.css?v=profile1">
@@ -25,7 +26,12 @@
     <div class="hh-sky" id="home-sky">&#x2600;&#xFE0F;</div>
   </header>
   <button class="seg ag-player-settings" id="player-settings">✎ Change my name</button>
-  <div class="pwa-tools"><button class="seg" id="pwa-install" hidden>Install app</button><span id="pwa-status" role="status"></span></div>
+  <div class="pwa-tools">
+    <button class="seg" id="pwa-install" hidden>Install app</button>
+    <button class="seg" id="pwa-update" hidden>Check for updates</button>
+    <span id="pwa-version" aria-label="App version"></span>
+    <span id="pwa-status" role="status" aria-live="polite"></span>
+  </div>
   <button class="home-pick" id="home-pick" data-go="wordle">
     <div class="hp-text"><small>&#x2B50; Today's pick</small><b id="home-pick-name">Wordle</b><span class="hp-play">Play &#x25B6;</span></div>
     <div class="hp-icon" id="home-pick-icon"></div>

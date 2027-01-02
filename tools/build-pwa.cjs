@@ -10,11 +10,21 @@ function walk(dir){
 }
 for(const dir of ['css','js','fonts','img','icons'])walk(dir);
 files.sort();
+const versionTag=/<meta name="ananya-version" content="[^"]*">/;
+const placeholder='<meta name="ananya-version" content="__PWA_RELEASE__">';
+const indexPath=path.join(root,'index.html');
+const source=fs.readFileSync(indexPath,'utf8').replace(versionTag,placeholder);
+if(!source.includes(placeholder))throw Error('App version tag missing');
+const run=String(process.env.GITHUB_RUN_NUMBER||'dev');
+if(!/^(?:[0-9]+|dev)$/.test(run))throw Error('Invalid build number');
 const hash=crypto.createHash('sha256');
-for(const f of files){hash.update(f+'\0');hash.update(fs.readFileSync(path.join(root,f)));}
+for(const f of files){hash.update(f+'\0');hash.update(f==='index.html'?source:fs.readFileSync(path.join(root,f)));}
+hash.update(run);
 const template=fs.readFileSync(path.join(__dirname,'sw-template.js'),'utf8');
 hash.update(template);
 const version=hash.digest('hex').slice(0,20);
+const release='v'+run+' · '+version.slice(0,8);
+fs.writeFileSync(indexPath,source.replace(placeholder,'<meta name="ananya-version" content="'+release+'">'));
 const encoded=files.map(f=>f.split('/').map(encodeURIComponent).join('/'));
 fs.writeFileSync(path.join(root,'sw.js'),template.replace('__PWA_VERSION__',version).replace('__PWA_PATHS__',JSON.stringify(encoded)));
-console.log('Offline build: '+files.length+' files, version '+version);
+console.log('Offline build: '+files.length+' files, version '+release);

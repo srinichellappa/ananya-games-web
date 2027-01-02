@@ -26,8 +26,10 @@
 .ag-creator-credit{display:block;font-size:10px;line-height:1.2;font-weight:700;color:#785222;margin-top:3px;text-shadow:none}.net-card .ag-playing-as{margin:8px 0 12px;font-size:14px;color:var(--muted)}
 
 .pwa-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px}
-.pwa-tools:has(#pwa-install[hidden]):has(#pwa-status:empty){display:none}
-#pwa-install[hidden]{display:none}
-#pwa-status{font-size:12px;color:var(--muted,#6e7080)}
+.pwa-tools:has(#pwa-install[hidden]):has(#pwa-update[hidden]):has(#pwa-version:empty):has(#pwa-status:empty){display:none}
+#pwa-install[hidden],#pwa-update[hidden]{display:none}
+#pwa-update:disabled{opacity:.65}
+#pwa-version{font-size:12px;font-weight:700;color:var(--muted,#6e7080)}
+#pwa-status{flex-basis:100%;font-size:12px;color:var(--muted,#6e7080)}
 .net-family{margin:5px auto 9px;display:block}
 #ag-family-link,#ag-family-paste{width:100%;max-width:100%;box-sizing:border-box}

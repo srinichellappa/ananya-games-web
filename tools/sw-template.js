@@ -20,7 +20,22 @@ self.addEventListener('install', event => {
         }));
       }
     } catch(e) { await caches.delete(CACHE);throw e; }
-    // Do not skipWaiting: running games keep their current coherent version.
+    // Wait until safe activation, unless the user explicitly applies the update.
+  })());
+});
+// Explicit update activation, only when the requesting app is the sole
+// top-level window. Never force a second player's running game to reload.
+self.addEventListener('message', event=>{
+  if(!event.data || event.data.type!=='AG_APPLY_UPDATE' || !event.source)return;
+  event.waitUntil((async()=>{
+    try{
+      const windows=(await self.clients.matchAll({type:'window',includeUncontrolled:true})).filter(c=>
+        c.url.startsWith(self.registration.scope) && c.frameType!=='nested');
+      if(windows.some(c=>c.id!==event.source.id)){
+        event.source.postMessage({type:'AG_UPDATE_BLOCKED'});return;
+      }
+      await self.skipWaiting();
+    }catch(_){event.source.postMessage({type:'AG_UPDATE_FAILED'});}
   })());
 });
 self.addEventListener('activate', event => {
