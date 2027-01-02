@@ -17,7 +17,7 @@
     if (App.WifiDirectNet && !window.AndroidNet) {
       return '<div class="net-mode"><button class="seg net-mode-b' + (m === 'direct' ? ' on' : '') + '" data-m="direct">&#x1F4F6; Same Wi-Fi</button>' +
         '<button class="seg net-mode-b' + (m === 'online' ? ' on' : '') + '" data-m="online">&#x1F30D; Online</button></div>' +
-        (m === 'direct' ? '<p class="net-tip">Find family games automatically. Internet is needed only to connect; moves travel directly between devices.</p><button class="seg net-family">' + (App.FamilyWifi.ready() ? 'Family Wi-Fi · Invite family' : 'Set up Family Wi-Fi') + '</button>' : '<p class="net-tip">Friends can play anywhere, including the Android app.</p>');
+        (m === 'direct' ? '<p class="net-tip">Find family games automatically. Direct Wi-Fi is preferred; if blocked, the private family internet relay connects you without a code.</p><button class="seg net-family">' + (App.FamilyWifi.ready() ? 'Family Wi-Fi · Invite family' : 'Set up Family Wi-Fi') + '</button>' : '<p class="net-tip">Friends can play anywhere, including the Android app.</p>');
     }
     return '<div class="net-mode"><button class="seg net-mode-b' + (m === 'wifi' ? ' on' : '') + '" data-m="wifi">&#x1F4F6; Same Wi-Fi</button>' +
       '<button class="seg net-mode-b' + (m === 'online' ? ' on' : '') + '" data-m="online">&#x1F30D; Online</button></div>';
@@ -62,7 +62,10 @@
         break;
       }
       case 'lost': { var g = parseSvc(e.name); if (g && cur.found[g.id]) { delete cur.found[g.id]; render(); } break; }
+      case 'progress': if(cur.state==='search'){cur.note=esc(e.msg||'Connecting…');render();} break;
       case 'connected':
+        if(e.transport==='relay')cur.note='Connected via the private family internet relay.';
+        else if(e.transport==='direct')cur.note='Connected directly over Wi-Fi.';
         if (cur.state === 'paired') return;
         cur.state = 'link'; clearTimers(); render();
         send({ t: 'hello', v: 1, game: cur.game, id: me.id, name: me.name });
@@ -92,7 +95,7 @@
       }
       case 'joinfail':
         if (cur.state === 'search') {
-          cur.note = online() ? (e.why === 'self' ? 'That\'s this phone\'s own code!' : e.why === 'nocode' ? (direct() ? 'That family game is no longer open. Looking again…' : 'No game is open with that code. Check that your friend has started the game.') : e.why === 'direct' ? 'Direct Wi-Fi could not connect. Check your Wi-Fi and try again, or choose Online.' : 'Couldn\'t reach the internet.') : 'Couldn\'t reach that phone yet — still looking…';
+          cur.note = online() ? (e.why === 'self' ? 'That\'s this phone\'s own code!' : e.why === 'nocode' ? (direct() ? 'That family game is no longer open. Looking again…' : 'No game is open with that code. Check that your friend has started the game.') : e.why === 'relay' ? 'Could not connect to the family relay. Check internet and try again.' : e.why === 'direct' ? 'Direct Wi-Fi could not connect. Update both devices or try Online.' : 'Couldn\'t reach the internet.') : 'Couldn\'t reach that phone yet — still looking…';
           if (online() && e.why !== 'self') search(cur.note); else render();
         }
         break;
@@ -260,17 +263,17 @@
   function hostRoom() {
     clearT();
     AN.close();
-    R.mode = 'host'; R.hostId = me.id; R.note = '';
+    R.mode = 'host'; R.hostId = me.id; R.note = ''; R.relayPeers = new Set();
     R.players = [{ id: me.id, name: me.name, c: 0 }];
     R.ip = AN.myIp() || '';
     AN.setMaxPeers(R.max - 1);
     AN.host(svc(R.game + '-room'));
     render();
   }
-  function joinRooms() {
+  function joinRooms(note) {
     clearT();
     AN.close();
-    R.mode = 'join'; R.found = {}; R.note = ''; R.players = []; R.hostId = null;
+    R.mode = 'join'; R.found = {}; R.note = note || ''; R.players = []; R.hostId = null; R.conn = null; R.joining = false; R.relayPeers = new Set();
     R.ip = AN.myIp() || '';
     AN.setMaxPeers(1);
     if(direct())AN.discover(R.game+'-room');else AN.discover();
@@ -293,16 +296,18 @@
         R.found[f.id] = f; render(); return;
       }
       case 'lost': { var g = parse(e.name); if (g && R.found[g.id]) { delete R.found[g.id]; render(); } return; }
+      case 'progress': if(R.mode==='join'){R.note=esc(e.msg||'Connecting…');render();} return;
       case 'connected':
+        if(e.transport==='relay'){R.relayPeers.add(e.c);if(R.mode==='host')render();}
         if (R.mode === 'join') {
-          R.conn = e.c; R.note = 'Saying hello&hellip;'; render();
+          R.conn = e.c; R.note = e.transport==='relay'?'Connected through the private family internet relay. Saying hello&hellip;':'Saying hello&hellip;'; render();
           raw({ t: 'n:hello', game: R.game, id: me.id, name: me.name });
-          R.timers.push(setTimeout(function () { if (R && R.mode === 'join' && R.conn === e.c) { AN.close(); R.conn = null; R.note = 'That phone didn\'t answer.'; joinRooms(); } }, 7000));
+          R.timers.push(setTimeout(function () { if (R && R.mode === 'join' && R.conn === e.c) { joinRooms('That phone didn\'t answer. Try joining again.'); } }, 7000));
         }
         // the host waits for the newcomer's hello
         return;
       case 'joinfail':
-        if (R.mode === 'join') { if(direct())joinRooms(); R.note = online() ? (e.why === 'self' ? 'That\'s your own game\'s code!' : e.why === 'nocode' ? (direct() ? 'That family game is no longer open. Looking again…' : 'No game is open with that code. Check that your friend has started the game.') : e.why === 'direct' ? 'Direct Wi-Fi could not connect. Check the network or choose Online.' : 'Couldn\'t reach the internet. Try again?') : 'Couldn\'t reach that phone. Try again?'; render(); }
+        if (R.mode === 'join') { if(direct())joinRooms(); R.note = online() ? (e.why === 'self' ? 'That\'s your own game\'s code!' : e.why === 'nocode' ? (direct() ? 'That family game is no longer open. Looking again…' : 'No game is open with that code. Check that your friend has started the game.') : e.why === 'relay' ? 'Could not connect to the family relay. Check internet and try again.' : e.why === 'direct' ? 'Direct Wi-Fi could not connect. Update both devices or try Online.' : 'Couldn\'t reach the internet. Try again?') : 'Couldn\'t reach that phone. Try again?'; render(); }
         return;
       case 'msg': {
         var m; try { m = JSON.parse(e.data); } catch (x) { return; }
@@ -310,6 +315,7 @@
         return guestMsg(m);
       }
       case 'closed':
+        R.relayPeers.delete(e.c);
         if (R.hostId === me.id) {
           var gone = null;
           R.players = R.players.filter(function (p) { if (p.c === e.c && p.id !== me.id) { gone = p; return false; } return true; });
@@ -319,7 +325,7 @@
           else render();
         } else if (R.mode === 'room' || R.mode === 'play') {
           end(e.reason === 'peer-left' ? 'host-left' : 'lost');
-        } else if (R.mode === 'join') { R.conn = null; R.note = 'That game closed.'; joinRooms(); }
+        } else if (R.mode === 'join') { joinRooms('That game closed.'); }
         return;
       case 'error':
         R.note = (online() ? 'Connection problem: ' : 'Wi-Fi problem: ') + esc(e.msg || ''); render(); return;
@@ -356,7 +362,7 @@
   }
 
   function guestMsg(m) {
-    if (m.t === 'n:full') { AN.close(); R.conn = null; R.note = 'That game is full or has already started.'; joinRooms(); return; }
+    if (m.t === 'n:full') { joinRooms('That game is full or has already started.'); return; }
     if (m.t === 'n:roster') {
       clearT();
       if (R.mode === 'join') { R.mode = 'room'; AN.stopDiscover(); App.vibrate(40); }
@@ -403,6 +409,7 @@
       h += '<div class="net-radar"><i></i><i></i><span>&#x1F3E0;</span></div><h2>Your game is open!</h2>' +
         (online() && !direct() ? '<p class="q-intro">Your saved online code is</p><div class="net-bigcode">' + esc(R.ip || '…') + '</div><p class="q-intro">Send it to your friends: they open <b>' + esc(R.title) + '</b>' + (App.netCanChoose ? ', choose <b>' + (direct() ? 'Same Wi-Fi' : 'Online') + '</b>' : '') + ', tap <b>Join a game</b> and type it in.</p>' + App.legacyOnlineCode()
           : '<p class="q-intro">Ask your friends to open <b>' + esc(R.title) + '</b> and tap <b>Join a game</b>.</p>') + list() +
+        (R.relayPeers.size ? '<p class="net-tip">Connected using the private family internet relay for one or more players. Keep internet on.</p>' : direct()&&n>1 ? '<p class="net-tip">Connected directly over Wi-Fi.</p>' : '') +
         '<div class="btn-row"><button class="btn rm-start"' + (n < 2 ? ' disabled' : '') + '>&#x25B6; Start with ' + n + ' player' + (n > 1 ? 's' : '') + '</button>' +
         '<button class="btn alt rm-cancel">Cancel</button></div>' +
         (n < R.max ? '<p class="net-tip">Room for ' + (R.max - n) + ' more.' + (online() ? '' : ' Your game code is <b>' + esc(codeOf(R.ip) || '?') + '</b>.') + '</p>' : '<p class="net-tip">The game is full.</p>');
@@ -414,9 +421,9 @@
         '<div class="btn-row"><button class="btn alt rm-cancel">Cancel</button></div>';
     } else if (R.mode === 'join') {
       var rooms = Object.keys(R.found).map(function (k) { return R.found[k]; });
-      h += '<div class="net-radar"><i></i><i></i><span>&#x1F4F1;</span></div><h2>Looking for games&hellip;</h2>' +
+      h += '<div class="net-radar"><i></i><i></i><span>&#x1F4F1;</span></div><h2>' + (R.joining?'Joining game&hellip;':'Looking for games&hellip;') + '</h2>' +
         '<p class="q-intro">Ask one friend to open <b>' + esc(R.title) + '</b> and tap <b>Start a game</b>.</p>' +
-        (rooms.length ? '<div class="net-found">' + rooms.map(function (f) {
+        (rooms.length && !R.joining ? '<div class="net-found">' + rooms.map(function (f) {
           return '<button class="seg rm-pick" data-svc="' + esc(f.svc) + '">Join ' + esc(f.name) + '\'s game</button>'; }).join('') + '</div>' : '') +
         (R.note ? '<p class="net-note">' + R.note + '</p>' : '') +
         (direct()?'':'<details class="net-code"><summary>Can\'t see the game?</summary><p>Type the game code shown on the phone that started it:</p>' +
@@ -425,6 +432,7 @@
     } else if (R.mode === 'room') {
       var host = R.players[0];
       h += '<div class="big-emoji">&#x1F389;</div><h2>You\'re in!</h2>' + list() +
+        (R.relayPeers.size ? '<p class="net-tip">Connected through the private family internet relay. Keep internet on.</p>' : direct() ? '<p class="net-tip">Connected directly over Wi-Fi.</p>' : '') +
         '<p class="q-intro">Waiting for <b>' + esc(host ? host.name : 'the host') + '</b> to start the game&hellip;</p>' +
         '<div class="btn-row"><button class="btn alt rm-cancel">Leave</button></div>';
     }
@@ -449,7 +457,10 @@
       if (R.mode === 'room') raw({ t: 'n:bye' });
       clearT(); AN.close(); R.mode = 'idle'; R.players = []; R.note = ''; return render();
     }
-    if (b.classList.contains('rm-pick')) { R.note = 'Joining&hellip;'; render(); AN.join(b.getAttribute('data-svc')); return; }
+    if (b.classList.contains('rm-pick')) {
+      if(direct()){if(R.joining)return;R.joining=true;R.note='Connecting directly over Wi-Fi&hellip;';render();if(AN.join(b.getAttribute('data-svc'))===false)joinRooms('That family game is no longer open. Looking again…');}
+      else{R.note='Joining&hellip;';render();AN.join(b.getAttribute('data-svc'));}return;
+    }
     if (b.classList.contains('rm-codego')) {
       var code = R.el.querySelector('.net-codein').value.trim(), ip = code;
       if (online()) {
@@ -471,7 +482,7 @@
   App.Net.room = function (el, game, title, intro, h, opts) {
     App.Net.leave();
     App.Net.leaveRoom();
-    R = { el: el, game: game, title: title, intro: intro, h: h, max: (opts && opts.max) || 3, mode: 'idle', players: [], hostId: null, found: {}, ip: '', note: '', conn: null, timers: [] };
+    R = { el: el, game: game, title: title, intro: intro, h: h, max: (opts && opts.max) || 3, mode: 'idle', players: [], hostId: null, found: {}, ip: '', note: '', conn: null, timers: [],joining:false,relayPeers:new Set() };
     el.addEventListener('click', onClick);
     render();
   };

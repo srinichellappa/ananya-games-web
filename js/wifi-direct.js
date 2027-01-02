@@ -1,12 +1,13 @@
-/* Browser-only home-network play. Firebase exchanges connection descriptions,
-   never moves. A reliable, ordered WebRTC data channel carries game messages.
-   No STUN/TURN servers: if the local network blocks direct peers, use Online.
-   Internet is needed for private family discovery, not to keep an open channel alive. */
+/* Family Wi-Fi: prefer a reliable, ordered WebRTC data channel. Firebase exchanges
+   encrypted discovery / signaling; if a router or browser blocks direct peers,
+   an encrypted, ordered per-peer mailbox provides a code-free Internet fallback.
+   Direct connections need no Internet for moves once the game starts. */
 (function () {
   'use strict';
   if (window.AndroidNet || !window.RTCPeerConnection || !App.FamilyWifi) return;
   var DB = window.__TEST_DB || 'https://ananya-games-default-rtdb.asia-southeast1.firebasedatabase.app';
   var CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', KIND = 'direct-v2';
+  var READY = '__ag_direct_ready__', DIRECT_WAIT = 12000, RELAY_WAIT = 20000;
   var S = App.Store, L = null, max = 3;
   function random(n, chars) { return Array.from(crypto.getRandomValues(new Uint8Array(n)), b => chars[b % chars.length]).join(''); }
   function id() { return S.get('net.id', ''); }
@@ -20,43 +21,125 @@
     }).finally(() => clearTimeout(timer));
   }
   function valid(s, p) { return L === s && s.peers.get(p.key) === p; }
-  function forget(s, p, reason, notify) {
+  function signalPath(s,p) { return s.code+'/signals/'+p.key; }
+  function closeRtc(p) {
+    // Detach first: closing an abandoned candidate must not close its replacement.
+    try { if(p.dc){p.dc.onopen=p.dc.onmessage=p.dc.onclose=p.dc.onerror=null;p.dc.close();} if(p.pc){p.pc.onconnectionstatechange=p.pc.ondatachannel=null;p.pc.close();} } catch(_){}
+    p.dc=null;p.pc=null;
+  }
+  function clearPeer(p) {
+    clearTimeout(p.timeout);clearTimeout(p.disconnected);clearTimeout(p.directTimer);
+    clearInterval(p.relayPoll);clearInterval(p.beat);closeRtc(p);
+  }
+  function forget(s,p,reason,notify) {
     if (!valid(s,p)) return;
     s.peers.delete(p.key);
     if(s.role==='guest')clearInterval(s.poll);
-    clearTimeout(p.timeout); clearTimeout(p.disconnected);
-    try { if (p.dc) p.dc.close(); p.pc.close(); } catch (_) {}
+    clearPeer(p);
     if (notify && p.open) emit(s, { e:'closed', c:p.c, reason:reason || 'lost' });
-    else if (notify && s.role === 'guest') emit(s, { e:'joinfail', why:'direct' });
-    request('DELETE', s.code + '/signals/' + p.key).catch(() => {});
+    else if (notify && s.role === 'guest') emit(s, { e:'joinfail', why:p.supportsRelay?'relay':'direct' });
+    request('DELETE',signalPath(s,p)).catch(()=>{});
+    if(p.transport==='relay')request('DELETE',inbox(s,p)).catch(()=>{});
   }
-  function peer(s, key, c) {
-    var pc = new RTCPeerConnection({ iceServers: [] });
-    var p = { key, c, pc, dc:null, open:false, timeout:null, disconnected:null };
+  function peer(s,key,c,supportsRelay) {
+    var p = {key,c,pc:null,dc:null,open:false,transport:'direct',supportsRelay,timeout:null,disconnected:null};
     s.peers.set(key,p);
-    p.timeout = setTimeout(() => forget(s,p,'lost',true), 25000);
-    pc.onconnectionstatechange = function () {
-      if (!valid(s,p)) return;
-      var state = pc.connectionState;
-      clearTimeout(p.disconnected);
-      if (state === 'failed' || state === 'closed') forget(s,p,'lost',true);
-      else if (state === 'disconnected') p.disconnected = setTimeout(() => forget(s,p,'lost',true), 12000);
-    };
+    p.timeout=setTimeout(()=>forget(s,p,'lost',true),45000);
     return p;
   }
-  function bind(s,p,dc) {
-    p.dc = dc;
-    dc.onopen = function () {
-      if (!valid(s,p) || p.open) return;
-      clearTimeout(p.timeout); p.open = true;
-      if (s.role === 'guest') { clearInterval(s.poll); request('DELETE',s.code+'/signals/'+p.key).catch(()=>{}); }
-      emit(s,{ e:'connected', c:p.c, ip:s.code, incoming:s.role==='host' });
+  function initRtc(s,p) {
+    var pc=p.pc=new RTCPeerConnection({iceServers:[]});
+    pc.onconnectionstatechange=function(){
+      if(!valid(s,p)||p.transport!=='direct')return;
+      var state=pc.connectionState;clearTimeout(p.disconnected);
+      if(state==='failed'||state==='closed')directFailed(s,p);
+      else if(state==='disconnected')p.disconnected=setTimeout(()=>directFailed(s,p),12000);
     };
-    dc.onmessage = function(e) {
-      if (valid(s,p) && p.open && typeof e.data === 'string') emit(s,{ e:'msg', c:p.c, data:e.data });
+    return pc;
+  }
+  function directFailed(s,p){
+    if(!valid(s,p)||p.transport!=='direct')return;
+    if(p.open||!p.supportsRelay){forget(s,p,'lost',true);return;}
+    if(s.role==='guest')switchToRelay(s,p);
+    else closeRtc(p); // Hold the slot for the guest's fallback request.
+  }
+  function opened(s,p){
+    if(!valid(s,p)||p.open)return;
+    clearTimeout(p.timeout);clearTimeout(p.directTimer);p.open=true;
+    if(s.role==='guest'){clearInterval(s.poll);request('DELETE',signalPath(s,p)).catch(()=>{});}
+    emit(s,{e:'connected',c:p.c,ip:s.code,incoming:s.role==='host',transport:p.transport});
+  }
+  function bind(s,p,dc){
+    p.dc=dc;
+    dc.onopen=function(){
+      if(!valid(s,p)||p.transport!=='direct'||p.open)return;
+      if(p.supportsRelay){
+        // The guest commits to direct before the host announces a connection.
+        // This prevents a late RTC connection and a relay connection both joining.
+        if(s.role==='host')return;
+        try{dc.send(READY);}catch(_){directFailed(s,p);return;}
+      }
+      opened(s,p);
     };
-    dc.onclose = function() { forget(s,p,'peer-left',true); };
-    dc.onerror = function() { forget(s,p,'lost',true); };
+    dc.onmessage=function(e){
+      if(!valid(s,p)||p.transport!=='direct'||typeof e.data!=='string')return;
+      if(e.data===READY&&p.supportsRelay&&s.role==='host'){opened(s,p);return;}
+      if(p.open)emit(s,{e:'msg',c:p.c,data:e.data});
+    };
+    dc.onclose=()=>directFailed(s,p);dc.onerror=()=>directFailed(s,p);
+    if(dc.readyState==='open')dc.onopen();
+  }
+  // Relay is scoped to this encrypted family and one random peer attempt. The
+  // sequence number is authenticated and writes are serialized/idempotent so
+  // a retry or a burst of game messages cannot reorder or duplicate moves.
+  function inbox(s,p){return s.code+'/relay/'+p.key+'/to-'+s.role;}
+  function outbox(s,p){return s.code+'/relay/'+p.key+'/to-'+(s.role==='host'?'guest':'host');}
+  function enqueueRelay(s,p,value){
+    var path=outbox(s,p)+'/'+String(++p.tx).padStart(10,'0');
+    p.chain=p.chain.catch(()=>{}).then(async()=>{
+      var sealed=await s.family.seal(value,path);
+      for(var i=0;i<3;i++)try{await request('PUT',path,sealed);return;}catch(e){if(i===2)throw e;}
+    });
+    p.chain.catch(()=>{if(valid(s,p))forget(s,p,'lost',true);});
+    return p.chain;
+  }
+  function relayStart(s,p){
+    if(!valid(s,p))return;
+    p.transport='relay';p.tx=0;p.rx=0;p.chain=Promise.resolve();p.lastRx=Date.now();
+    var busy=false;
+    async function poll(){
+      if(!valid(s,p)||busy)return;
+      if(Date.now()-p.lastRx>65000){forget(s,p,'lost',true);return;}
+      busy=true;
+      try{
+        var box=await request('GET',inbox(s,p));if(!valid(s,p))return;
+        for(var k of Object.keys(box||{}).sort()){
+          if(!/^\d{10}$/.test(k))continue;
+          var seq=Number(k), path=inbox(s,p)+'/'+k;
+          if(seq<=p.rx){request('DELETE',path).catch(()=>{});continue;}
+          if(seq!==p.rx+1)break;
+          var m=await s.family.open(box[k],path);if(!valid(s,p))return;
+          p.rx=seq;p.lastRx=Date.now();request('DELETE',path).catch(()=>{});
+          if(!p.open&&!m.close)opened(s,p);
+          if(m.close){forget(s,p,'peer-left',true);return;}
+          if(typeof m.data==='string')emit(s,{e:'msg',c:p.c,data:m.data});
+        }
+      }catch(_){}finally{busy=false;}
+    }
+    if(s.role==='guest'){opened(s,p);enqueueRelay(s,p,{ping:true});}
+    p.relayPoll=setInterval(poll,500);poll();
+    p.beat=setInterval(()=>{if(valid(s,p)&&p.open)enqueueRelay(s,p,{ping:true});},15000);
+  }
+  function switchToRelay(s,p){
+    if(!valid(s,p)||p.open||p.transport!=='direct')return;
+    p.transport='switching';clearTimeout(p.directTimer);clearTimeout(p.disconnected);closeRtc(p);
+    clearTimeout(p.timeout);p.timeout=setTimeout(()=>forget(s,p,'lost',true),RELAY_WAIT);
+    emit(s,{e:'progress',msg:'Direct Wi-Fi is unavailable. Connecting through the private family internet relay…'});
+    var path=signalPath(s,p)+'/fallback';
+    s.family.seal({game:s.game,relay:true},path).then(data=>{
+      if(valid(s,p))return request('PUT',path,data);
+    }).catch(()=>{if(valid(s,p))forget(s,p,'lost',true);});
+    guestPoll(s,p);
   }
   function gather(pc) {
     if (pc.iceGatheringState === 'complete') return Promise.resolve();
@@ -68,68 +151,114 @@
     });
   }
   async function answer(s,key,signal) {
-    if (s.locked || s.peers.size >= max || signal.game !== s.game) {
-      await request('PUT',s.code+'/signals/'+key+'/answer',await s.family.seal({rejected:true},s.code+'/'+key+'/answer')); return;
+    if(s.locked||s.peers.size>=max||signal.game!==s.game){
+      await request('PUT',s.code+'/signals/'+key+'/answer',await s.family.seal({rejected:true},s.code+'/'+key+'/answer'));return;
     }
-    var p = peer(s,key,s.next++);
-    p.pc.ondatachannel = e => { if (valid(s,p)) bind(s,p,e.channel); };
-    try {
-      await p.pc.setRemoteDescription(signal.offer);
-      await p.pc.setLocalDescription(await p.pc.createAnswer()); await gather(p.pc);
-      if (valid(s,p)) await request('PUT',s.code+'/signals/'+key+'/answer',await s.family.seal(p.pc.localDescription.toJSON(),s.code+'/'+key+'/answer'));
-    } catch (_) { forget(s,p,'lost',false); }
+    var p=peer(s,key,s.next++,signal.relay===true);
+    try{
+      var pc=initRtc(s,p);pc.ondatachannel=e=>{if(valid(s,p)&&p.transport==='direct')bind(s,p,e.channel);};
+      await pc.setRemoteDescription(signal.offer);await pc.setLocalDescription(await pc.createAnswer());await gather(pc);
+      if(valid(s,p)&&p.transport==='direct'&&p.pc===pc)await request('PUT',signalPath(s,p)+'/answer',await s.family.seal(pc.localDescription.toJSON(),s.code+'/'+key+'/answer'));
+    }catch(_){if(valid(s,p)&&p.transport==='direct')directFailed(s,p);}
   }
-  function hostPoll(s) {
-    if (L !== s || s.pending || s.locked) return;
-    s.pending = true;
-    request('GET',s.code+'/signals').then(signals => {
-      if (L !== s || s.locked) return;
-      Object.keys(signals || {}).forEach(key => {
-        var v = signals[key];
-        if (!/^[a-z0-9]{16}$/.test(key) || !v || !v.offer || v.answer || s.handled.has(key)) return;
-        s.handled.add(key); s.family.open(v.offer,s.code+'/'+key+'/offer').then(signal=>{if(L===s&&!s.locked) return answer(s,key,signal);}).catch(()=>{});
+  async function acceptRelay(s,key,encrypted){
+    var data=await s.family.open(encrypted,s.code+'/signals/'+key+'/fallback');
+    if(L!==s||s.locked||data.game!==s.game||data.relay!==true)return;
+    var p=s.peers.get(key), path=s.code+'/signals/'+key+'/relayAnswer';
+    if((p&&p.open)||(!p&&s.peers.size>=max)){
+      await request('PUT',path,await s.family.seal({rejected:true},path));return;
+    }
+    if(!p)p=peer(s,key,s.next++,true);
+    p.transport='switching';closeRtc(p);clearTimeout(p.timeout);
+    p.timeout=setTimeout(()=>forget(s,p,'lost',true),RELAY_WAIT);
+    try{
+      await request('PUT',path,await s.family.seal({accepted:true},path));
+      if(valid(s,p))relayStart(s,p);
+    }catch(_){if(valid(s,p))forget(s,p,'lost',false);}
+  }
+  function hostPoll(s){
+    if(L!==s||s.pending||s.locked)return;
+    s.pending=true;
+    request('GET',s.code+'/signals').then(signals=>{
+      if(L!==s||s.locked)return;
+      s.peers.forEach(p=>{
+        // A successful guest deletes signaling just after sending READY. Give that
+        // packet time to arrive before releasing a cancelled pending connection.
+        if(p.open||p.transport!=='direct'||(signals||{})[p.key]){p.missingSince=0;return;}
+        if(!p.missingSince)p.missingSince=Date.now();
+        else if(Date.now()-p.missingSince>3000)forget(s,p,'lost',false);
+      });
+      Object.keys(signals||{}).forEach(key=>{
+        var v=signals[key];if(!/^[a-z0-9]{16}$/.test(key)||!v)return;
+        if(v.fallback&&!v.relayAnswer&&!s.handled.has(key+'/relay')){
+          s.handled.add(key+'/relay');s.handled.add(key);
+          acceptRelay(s,key,v.fallback).catch(()=>{});return;
+        }
+        if(!v.offer||v.answer||s.handled.has(key))return;
+        s.handled.add(key);s.family.open(v.offer,s.code+'/'+key+'/offer').then(signal=>{
+          if(L===s&&!s.locked&&!s.handled.has(key+'/relay'))return answer(s,key,signal);
+        }).catch(()=>{});
       });
     }).catch(()=>{}).finally(()=>{s.pending=false;});
   }
-  async function guest(s,code) {
-    try {
+  function guestPoll(s,p){
+    if(s.poll)return;
+    var busy=false;
+    async function poll(){
+      if(!valid(s,p)||busy||p.open)return;busy=true;
+      try{
+        var signal=await request('GET',signalPath(s,p));if(!valid(s,p)||!signal)return;
+        if(p.transport==='switching'&&signal.relayAnswer){
+          var a=await s.family.open(signal.relayAnswer,signalPath(s,p)+'/relayAnswer');
+          if(!valid(s,p)||p.transport!=='switching')return;
+          if(a.accepted)relayStart(s,p);else forget(s,p,'dropped',true);
+        }else if(p.transport==='direct'&&!p.answerApplied&&signal.answer){
+          var answer=await s.family.open(signal.answer,s.code+'/'+p.key+'/answer');
+          if(!valid(s,p)||p.transport!=='direct')return;
+          if(answer.rejected){forget(s,p,'dropped',true);return;}
+          p.answerApplied=true;
+          try{await p.pc.setRemoteDescription(answer);}catch(_){directFailed(s,p);}
+        }
+      }catch(_){}finally{busy=false;}
+    }
+    s.poll=setInterval(poll,600);poll();
+  }
+  async function guest(s,code){
+    var p;
+    try{
       s.family=await App.FamilyWifi.context();
-      var info = await request('GET',code+'/info');
-      if (L !== s) return;
-      if (!info || info.transport !== KIND || info.group !== s.family.hash || info.ts < Date.now()-7200000) return emit(s,{e:'joinfail',why:'nocode'});
-      if (info.host === id()) return emit(s,{e:'joinfail',why:'self'});
-      s.game = info.game;
-      var key = random(16,'abcdefghijklmnopqrstuvwxyz0123456789'), p = peer(s,key,1);
-      bind(s,p,p.pc.createDataChannel('ananya-games',{ordered:true}));
-      await p.pc.setLocalDescription(await p.pc.createOffer()); await gather(p.pc);
-      if (!valid(s,p)) return;
-      await request('PUT',code+'/signals/'+key,{offer:await s.family.seal({offer:p.pc.localDescription.toJSON(),game:s.game},code+'/'+key+'/offer')});
-      if (!valid(s,p)) return;
-      var busy = false;
-      var poll = async () => {
-        if (!valid(s,p) || busy || p.open) return;
-        busy = true;
-        try {
-          var a = await request('GET',code+'/signals/'+key+'/answer');
-          if (!valid(s,p) || !a) return;
-          a=await s.family.open(a,code+'/'+key+'/answer');
-          if(!valid(s,p))return;
-          clearInterval(s.poll);
-          if (a.rejected) { forget(s,p,'dropped',true); return; }
-          await p.pc.setRemoteDescription(a);
-        } catch (_) { /* timeout or retry if Firebase is temporarily unreachable */ }
-        finally { busy=false; }
-      };
-      s.poll = setInterval(poll,800); poll();
-    } catch (_) {
-      if(L===s){var p0=s.peers.values().next().value;if(p0)forget(s,p0,'lost',true);else emit(s,{e:'joinfail',why:'direct'});}
+      var info=await request('GET',code+'/info');
+      if(L!==s)return;
+      if(!info||info.transport!==KIND||info.group!==s.family.hash||info.ts<Date.now()-7200000)return emit(s,{e:'joinfail',why:'nocode'});
+      if(info.host===id())return emit(s,{e:'joinfail',why:'self'});
+      s.game=info.game;
+      p=peer(s,random(16,'abcdefghijklmnopqrstuvwxyz0123456789'),1,info.relay===true);
+      var pc=initRtc(s,p);bind(s,p,pc.createDataChannel('ananya-games',{ordered:true}));
+      await pc.setLocalDescription(await pc.createOffer());await gather(pc);
+      if(!valid(s,p)||p.transport!=='direct')return;
+      // Write only the offer child; never overwrite an in-flight fallback.
+      await request('PUT',signalPath(s,p)+'/offer',await s.family.seal({offer:pc.localDescription.toJSON(),game:s.game,relay:p.supportsRelay},s.code+'/'+p.key+'/offer'));
+      if(!valid(s,p)||p.transport!=='direct')return;
+      if(p.supportsRelay)p.directTimer=setTimeout(()=>switchToRelay(s,p),DIRECT_WAIT);
+      guestPoll(s,p);
+    }catch(_){
+      if(L===s){if(p&&valid(s,p)){if(p.supportsRelay)switchToRelay(s,p);else forget(s,p,'lost',true);}else emit(s,{e:'joinfail',why:'direct'});}
     }
   }
-  function stop() {
-    var s=L; if (!s) return;
-    L=null; clearInterval(s.poll); unpublish(s);stopDiscovery(s);
-    s.peers.forEach(p => { clearTimeout(p.timeout); clearTimeout(p.disconnected); try { if(p.dc)p.dc.close();p.pc.close(); } catch(_){} if (s.role==='guest') request('DELETE',s.code+'/signals/'+p.key).catch(()=>{}); });
-    if (s.role==='host' && s.created) request('DELETE',s.code).catch(()=>{});
+  function leavePeer(s,p){
+    if(p.open&&p.transport==='relay')enqueueRelay(s,p,{close:true}).catch(()=>{});
+    clearPeer(p);
+    if(s.role==='guest')request('DELETE',signalPath(s,p)).catch(()=>{});
+  }
+  function stop(){
+    var s=L;if(!s)return;
+    L=null;clearInterval(s.poll);unpublish(s);stopDiscovery(s);
+    var relayed=Array.from(s.peers.values()).filter(p=>p.open&&p.transport==='relay');
+    s.peers.forEach(p=>leavePeer(s,p));
+    if(s.role==='host'&&s.created){
+      if(relayed.length)Promise.allSettled(relayed.map(p=>p.chain)).then(()=>setTimeout(()=>request('DELETE',s.code).catch(()=>{}),2000));
+      else request('DELETE',s.code).catch(()=>{});
+    }
   }
   function session(role,code,game) { return {role,code,game,peers:new Map(),handled:new Set(),next:2,locked:false,pending:false,created:false,poll:null,found:new Map(),listing:random(16,'abcdefghijklmnopqrstuvwxyz0123456789')}; }
   async function host(s) {
@@ -143,7 +272,7 @@
         if (L!==s) return;
         if (!old) break; if (i===4) throw Error('No free code');
       }
-      await request('PUT', s.code+'/info', {transport:KIND,game:s.game,host:id(),group:s.family.hash,ts:Date.now()});
+      await request('PUT', s.code+'/info', {transport:KIND,game:s.game,host:id(),group:s.family.hash,ts:Date.now(),relay:true});
       s.created=true;
       if (L!==s) {request('DELETE',s.code).catch(()=>{});return;}
       emit(s,{e:'hosting',ip:s.code});
@@ -194,17 +323,17 @@
     s.filter=game||''; if(s.finding)return;s.finding=true;
     s.findTimer=setInterval(()=>find(s),1200);find(s);
   }
-  function join(name){var room=L&&L.found.get(name);if(room)App.WifiDirectNet.joinIp(room);}
-  function send(p,msg) { if (!p || !p.open || p.dc.readyState!=='open') return false; try {p.dc.send(msg);return true;}catch(_){return false;} }
+  function join(name){var room=L&&L.found.get(name);if(room){App.WifiDirectNet.joinIp(room);return true;}return false;}
+  function send(s,p,msg){if(!p||!p.open)return false;if(p.transport==='relay'){enqueueRelay(s,p,{data:msg});return true;}if(!p.dc||p.dc.readyState!=='open')return false;try{p.dc.send(msg);return true;}catch(_){return false;}}
   App.WifiDirectNet = {
     myIp:()=> L && L.created ? L.code : '',
     host:svc => { stop(); var s=L=session('host','',String(svc).split('~')[1]||'');s.svc=String(svc);host(s); },
     joinIp:code => { stop(); var s=L=session('guest',String(code).toUpperCase(),'');guest(s,s.code); },
     discover,stopDiscover:()=>{if(L)stopDiscovery(L);},join,
-    send:msg => {if(!L)return false;var ok=false;L.peers.forEach(p=>{if(send(p,msg))ok=true;});return ok;},
-    sendTo:(c,msg)=>{if(!L)return false;return send(Array.from(L.peers.values()).find(p=>p.c===c),msg);},
+    send:msg => {if(!L)return false;var ok=false;L.peers.forEach(p=>{if(send(L,p,msg))ok=true;});return ok;},
+    sendTo:(c,msg)=>{if(!L)return false;return send(L,Array.from(L.peers.values()).find(p=>p.c===c),msg);},
     setMaxPeers:n=>{max=n;},
-    drop:c=>{if(L){var p=Array.from(L.peers.values()).find(p=>p.c===c);if(p)forget(L,p,'dropped',true);}},
+    drop:c=>{if(L){var p=Array.from(L.peers.values()).find(p=>p.c===c);if(p){if(p.open&&p.transport==='relay')enqueueRelay(L,p,{close:true});forget(L,p,'dropped',true);}}},
     lock:()=>{if(L){L.locked=true;clearInterval(L.poll);unpublish(L);stopDiscovery(L);}},
     settle:()=>{if(L){L.locked=true;clearInterval(L.poll);unpublish(L);stopDiscovery(L);}},
     close:stop

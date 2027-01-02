@@ -8,7 +8,7 @@ function run(mode){
 }
 const d=run('direct');d.App.Net.room(d.el,'ludo','Ludo','Play',{});d.click('rm-host');assert.doesNotMatch(d.el.innerHTML,/game code|net-codein/);d.click('rm-cancel');d.click('rm-join');
 assert.equal(d.events.at(-1),'ludo-room');assert.doesNotMatch(d.el.innerHTML,/net-codein/);
-d.App.Net.roomEvent({e:'found',name:'Dad~ludo-room~host0001'});assert.match(d.el.innerHTML,/Join Dad/);d.click('rm-pick','Dad~ludo-room~host0001');assert.equal(d.joined.at(-1),'Dad~ludo-room~host0001');
+d.App.Net.roomEvent({e:'found',name:'Dad~ludo-room~host0001'});assert.match(d.el.innerHTML,/Join Dad/);d.click('rm-pick','Dad~ludo-room~host0001');assert.equal(d.joined.at(-1),'Dad~ludo-room~host0001');assert.match(d.el.innerHTML,/Joining game/);assert.doesNotMatch(d.el.innerHTML,/Join Dad/);d.click('rm-pick','Dad~ludo-room~host0001');assert.equal(d.joined.length,1);d.App.Net.roomEvent({e:'progress',msg:'Connecting through the private family internet relay…'});assert.match(d.el.innerHTML,/private family internet relay/);d.App.Net.roomEvent({e:'joinfail',why:'relay'});assert.match(d.el.innerHTML,/Could not connect to the family relay/);
 d.App.Net.leaveRoom();
 d.App.Net.lobby(d.el,'seabattle','Sea Battle','Play',{});d.click('net-go');assert.doesNotMatch(d.el.innerHTML,/net-codein/);assert.equal(d.events.at(-1),'seabattle');
 const o=run('online');o.App.Net.room(o.el,'ludo','Ludo','Play',{});o.click('rm-host');o.App.Net.roomEvent({e:'hosting',ip:'0ABCDE'});assert.match(o.el.innerHTML,/0ABCDE/);assert.match(o.el.innerHTML,/ABC234/);console.log('Lobby UI: code-free host/join and pair discovery; saved online code and legacy compatibility passed.');

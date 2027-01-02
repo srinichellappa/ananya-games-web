@@ -19,9 +19,11 @@ The updater does not clear local progress, nicknames, online codes or family pai
   tap Start/Join or Find my friend in the same game. No per-game codes are shown or entered.
   The private invitation stays on the device; discovery and signaling records are AES-GCM encrypted
   using the shared invitation secret. Keep the link within the family. Internet/Firebase is needed
-  to find peers and exchange initial connection descriptions; game moves then use ordered WebRTC
-  data channels, not Firebase. No STUN/TURN relay is configured.
-  A router that isolates clients or a browser that blocks direct connections may require Online mode.
+  to find peers and exchange initial connection descriptions; games prefer ordered WebRTC data
+  channels and do not require the internet after a direct connection is established. If a router or
+  browser blocks direct connections, both up-to-date devices automatically negotiate a private,
+  encrypted Firebase relay; the lobby identifies this fallback and internet must remain enabled.
+  No per-game code is needed for either transport. Mixed direct/relay players can share a game.
 - The native Android app's original offline discovery is unchanged. Native Wi-Fi and browser Wi-Fi
   modes are not interoperable; use Online for cross-app play.
 
