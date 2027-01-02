@@ -48,3 +48,22 @@ await msg(p1,{t:'hello',game:'seabattle',max:2,pair:true,id:hid,token:ht,create:
 assert.equal(state().started,true);assert.equal(p1.out.at(-1).started,true);assert.equal(p2.out.at(-1).started,true);
 await msg(p2,{t:'relay',msg:{t:'fire',x:1,y:2}});assert.equal(p1.out.at(-1).msg.t,'fire');
 console.log('PASS: cross-game isolation, roster names, host-only start, multiplayer broadcast, targeted message, sender identity, departure and two-player auto-start');
+
+row=null;sockets=[];const six=Array.from({length:6},()=>socket()),seventh=socket();
+for(let i=0;i<6;i++)await msg(six[i],{t:'hello',game:'duelparty',max:6,id:String(i+1).repeat(32),token:'a'.repeat(32),name:'Quiz '+(i+1),create:i===0});
+assert.equal(state().players.length,6);
+await msg(seventh,{t:'hello',game:'duelparty',id:'7'.repeat(32),token:ht});assert.equal(state().players.length,6);assert.equal(seventh.deserializeAttachment().id,undefined);
+await msg(seventh,{t:'chat',text:'intruder'});assert.equal(state().chat,undefined);
+await msg(six[1],{t:'chat',text:'  Hello <b>everyone</b>  ',name:'Spoofed'});
+assert.equal(state().chat.length,1);assert.equal(state().chat[0].name,'Quiz 2');assert.equal(state().chat[0].text,'Hello <b>everyone</b>');
+for(const s of six)assert.equal(s.out.at(-1).entry.text,'Hello <b>everyone</b>');
+assert.notEqual(seventh.out.at(-1).t,'chat');
+await msg(six[1],{t:'chat',text:'too fast'});assert.equal(state().chat.length,1);
+await msg(six[0],{t:'start'});assert.equal(state().started,true);
+await msg(six[5],{t:'relay',msg:{t:'pa',i:0,c:2,p:17}});assert.equal(six[0].out.at(-1).from,'6'.repeat(32));
+await msg(six[5],{t:'leave'});assert.equal(state().players.length,5);assert.equal(state().chat.length,1);
+await msg(six[0],{t:'leave'});assert.equal(row,null);
+row=null;sockets=[];const cleanroom=socket();await msg(cleanroom,{t:'hello',game:'duelparty',max:6,id:hid,token:ht,create:true});
+assert.equal(cleanroom.out.find(x=>x.t==='chat-history').entries.length,0);
+row=null;sockets=[];const lone=socket();await msg(lone,{t:'hello',id:hid,token:ht,create:true});await msg(lone,{t:'chat',text:'temporary'});await msg(lone,{t:'leave'});assert.equal(state().chat,undefined);
+console.log('PASS: six-player quiz capacity, seventh blocked, chat authentication, identity, delivery, rate limit, room cleanup and new-room isolation');
