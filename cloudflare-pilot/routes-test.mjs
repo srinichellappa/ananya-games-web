@@ -23,7 +23,7 @@ let sockets=[],timers=[],requests=[],rejectLobby=true;
 const el={innerHTML:'',onclick:null};
 class WS{static OPEN=1;constructor(url){this.url=url;this.readyState=0;sockets.push(this);}send(){}close(){this.readyState=3;}}
 const app={Net:{me:{id:'1234abcd'}},Store:{get:()=>''},playerNames:()=>['Test'],esc:s=>String(s)};
-c={App:app,window:{},location:new URL(site),crypto:webcrypto,performance,URL,URLSearchParams,AbortController,WebSocket:WS,console,document:{createElement:()=>({style:{}}),head:{append(){}},getElementById:()=>null},fetch:async u=>{requests.push(u.href);if(rejectLobby&&u.origin===backend)throw Error('network');return {ok:true,json:async()=>[]}},setTimeout:(f,ms)=>{const t={f,ms,active:true};timers.push(t);return t;},clearTimeout:t=>{if(t)t.active=false;},setInterval:()=>null,clearInterval:()=>{}};
+c={App:app,window:{},location:new URL(site),crypto:webcrypto,performance,URL,URLSearchParams,AbortController,WebSocket:WS,console,document:{body:{classList:{remove(){}},style:{removeProperty(){}}},createElement:()=>({style:{}}),head:{append(){}},getElementById:()=>null},fetch:async u=>{requests.push(u.href);if(rejectLobby&&u.origin===backend)throw Error('network');return {ok:true,json:async()=>[]}},setTimeout:(f,ms)=>{const t={f,ms,active:true};timers.push(t);return t;},clearTimeout:t=>{if(t)t.active=false;},setInterval:()=>null,clearInterval:()=>{}};
 vm.createContext(c);vm.runInContext(client,c);
 const tick=()=>new Promise(r=>setImmediate(r));
 const click=(action)=>el.onclick({target:{closest:()=>({dataset:{pilot:action}})}});
