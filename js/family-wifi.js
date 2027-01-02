@@ -2,7 +2,7 @@
    URL fragment; Firebase sees only a hashed namespace and encrypted listings. */
 (function(){
   'use strict';
-  if(window.AndroidNet || !window.crypto || !crypto.subtle || !window.RTCPeerConnection)return;
+  if(window.AndroidNet || !window.crypto || !crypto.subtle)return;
   var S=App.Store, KEY='wifi.family', valid=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
   var hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
   var bytes=s=>Uint8Array.from(s.match(/../g)||[],x=>parseInt(x,16));
@@ -11,7 +11,7 @@
   function save(s){if(!valid(s))return false;S.set(KEY,s);return true;}
   function invite(s){return new URL('./',window.location.href).href.split('#')[0]+'#family='+s;}
   async function context(){
-    var s=secret();if(!s)throw Error('Set up Family Wi-Fi first');
+    var s=secret();if(!s)throw Error('Set up your family first');
     var raw=bytes(s), hash=hex(await crypto.subtle.digest('SHA-256',raw));
     var key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
     var path='!'+hash.slice(0,5)+'/families/'+hash+'/hosts';
@@ -22,9 +22,9 @@
   }
   function parse(value){try{var u=new URL(String(value).trim(),window.location.href);if(u.origin!==window.location.origin)return '';var s=new URLSearchParams(u.hash.slice(1)).get('family');return valid(s)?s:'';}catch(_){return '';}}
   function manage(done){
-    var s=secret(), body=App.modal('<h2>Family Wi-Fi</h2>'+(s?
+    var s=secret(), body=App.modal('<h2>Family games</h2>'+(s?
       '<p>This device is paired. Share the private invitation with your family once; then simply choose a game and join.</p><div class="btn-row"><button class="btn" id="ag-family-share">Share invite</button><button class="btn alt" id="ag-family-copy">Copy link</button></div><p id="ag-family-note" role="status"></p><label class="ag-name-label">Invitation link<input class="net-name ag-name" id="ag-family-link" readonly></label><details><summary>Switch or leave family</summary><button class="btn alt" id="ag-family-leave">Leave family</button></details>':
-      '<p>Pair your devices once using a private link. No game codes will be needed afterwards.</p><div class="btn-row"><button class="btn" id="ag-family-create">Create family</button></div><label class="ag-name-label">Already have an invitation? Paste the link<input class="net-name ag-name" id="ag-family-paste" placeholder="Family invitation link" autocomplete="off"></label><button class="btn alt" id="ag-family-join">Join family</button><p id="ag-family-note" role="status"></p>'),done);
+      '<p>Pair your devices once using a private link. No game codes will be needed afterwards, on Wi-Fi or online.</p><div class="btn-row"><button class="btn" id="ag-family-create">Create family</button></div><label class="ag-name-label">Already have an invitation? Paste the link<input class="net-name ag-name" id="ag-family-paste" placeholder="Family invitation link" autocomplete="off"></label><button class="btn alt" id="ag-family-join">Join family</button><p id="ag-family-note" role="status"></p>'),done);
     var q=x=>body.querySelector(x), note=q('#ag-family-note');
     if(s){
       var link=invite(s);q('#ag-family-link').value=link;

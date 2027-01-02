@@ -14,13 +14,23 @@ function fakeFetch(url,o={}){
  return Promise.resolve(response(n[k]??null,key));
 }
 function response(body,key,status=200){return {ok:status===200,status,headers:{get:h=>h.toLowerCase()==='etag'?tag(key):null},json:async()=>structuredClone(body)};}
-function device(id,data={}){
+function device(id,data={},family=false,native=false){
  data['net.id']=id;const events=[],App={Store:{get:(k,d)=>data[k]??d,set:(k,v)=>data[k]=v}};
- const context={App,fetch:fakeFetch,URL,Math,Date,setTimeout,clearTimeout,setInterval,clearInterval,Promise};context.window=context;context.__netEvent=e=>events.push(JSON.parse(e));vm.createContext(context);vm.runInContext(source,context);return {net:App.OnlineNet,events,data};
+ if(family)App.WifiDirectNet={close(){},myIp:()=> 'family'};
+ const context={App,fetch:fakeFetch,URL,Math,Date,setTimeout,clearTimeout,setInterval,clearInterval,Promise};if(native)context.AndroidNet={close(){},myIp:()=>'native'};context.window=context;context.__netEvent=e=>events.push(JSON.parse(e));vm.createContext(context);vm.runInContext(source,context);return {net:App.OnlineNet,events,data,App};
 }
 (async()=>{
  const h=device('host0001'),g=device('guest001'),other=device('other001');let again;
  try {
+  const browser=device('browser1',{'net.mode':'online'},true);
+  assert.equal(browser.App.netMode(),'family-online','previous Online users migrate to code-free Online');
+  assert.equal(browser.App.netLink.myIp(),'family');
+  browser.App.setNetMode('direct');assert.equal(browser.App.netMode(),'direct');
+  browser.App.setNetMode('online');assert.equal(browser.data['net.mode'],'code');assert.equal(browser.App.netMode(),'online');
+  assert.equal(device('browser1',browser.data,true).App.netMode(),'online','explicit code preference persists');
+  browser.App.setNetMode('family-online');assert.equal(browser.App.netMode(),'family-online');
+  const native=device('native01',{'net.mode':'online'},false,true);assert.equal(native.App.netMode(),'online');
+  native.App.setNetMode('wifi');assert.equal(native.App.netLink.myIp(),'native');
   h.net.host('Host~ludo-room~host0001');await until(()=>h.events.some(e=>e.e==='hosting'));
   let fixed=h.net.myIp(), first=h.net.legacyCode();assert.match(fixed,/^0[A-Z0-9]{5}$/);assert.notEqual(fixed,first);
   g.net.joinIp(fixed);await until(()=>g.events.some(e=>e.e==='connected'));g.net.close();

@@ -4,7 +4,7 @@
    Direct connections need no Internet for moves once the game starts. */
 (function () {
   'use strict';
-  if (window.AndroidNet || !window.RTCPeerConnection || !App.FamilyWifi) return;
+  if (window.AndroidNet || !App.FamilyWifi) return;
   var DB = window.__TEST_DB || 'https://ananya-games-default-rtdb.asia-southeast1.firebasedatabase.app';
   var CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', KIND = 'direct-v2';
   var READY = '__ag_direct_ready__', DIRECT_WAIT = 3500, RELAY_WAIT = 20000;
@@ -186,7 +186,7 @@
     if(p.attemptedDirect&&s.hostId)recentDirectFailures.set(s.hostId,Date.now()+600000);
     p.transport='switching';clearTimeout(p.directTimer);clearTimeout(p.disconnected);closeRtc(p);
     clearTimeout(p.timeout);p.timeout=setTimeout(()=>forget(s,p,'lost',true),RELAY_WAIT);
-    emit(s,{e:'progress',msg:'Direct Wi-Fi is unavailable. Connecting through the private family internet relay…'});
+    emit(s,{e:'progress',msg:s.relayOnly?'Connecting through the private family internet relay…':'Direct Wi-Fi is unavailable. Connecting through the private family internet relay…'});
     var path=signalPath(s,p)+'/fallback';
     s.family.seal({game:s.game,relay:true},path).then(data=>{
       if(valid(s,p))return request('PUT',path,data);
@@ -205,6 +205,12 @@
   async function answer(s,key,signal) {
     if(s.locked||s.peers.size>=max||signal.game!==s.game){
       await request('PUT',s.code+'/signals/'+key+'/answer',await s.family.seal({rejected:true},s.code+'/'+key+'/answer'));return;
+    }
+    // A relay-only host never creates an RTC connection, even if an older
+    // guest starts ICE before noticing that the host prefers the relay.
+    if(s.relayOnly){
+      if(signal.relay!==true)await request('PUT',s.code+'/signals/'+key+'/answer',await s.family.seal({rejected:true},s.code+'/'+key+'/answer'));
+      return;
     }
     var p=peer(s,key,s.next++,signal.relay===true);
     try{
@@ -285,6 +291,10 @@
       if(info.host===id())return emit(s,{e:'joinfail',why:'self'});
       s.game=info.game;s.hostId=info.host;
       p=peer(s,random(16,'abcdefghijklmnopqrstuvwxyz0123456789'),1,info.relay===true);
+      // Either device may request the relay immediately. The same encrypted
+      // family directory supports mixed Wi-Fi and online selection.
+      s.relayOnly=s.relayOnly||info.relayOnly===true;
+      if(p.supportsRelay&&(s.relayOnly||!window.RTCPeerConnection)){switchToRelay(s,p);return;}
       // WebRTC is the direct route, not a second attempt after Wi-Fi Direct.
       // If this host's direct route just failed, use the relay immediately.
       if(p.supportsRelay&&(recentDirectFailures.get(s.hostId)||0)>Date.now()){switchToRelay(s,p);return;}
@@ -316,7 +326,7 @@
       else request('DELETE',s.code).catch(()=>{});
     }
   }
-  function session(role,code,game) { return {role,code,game,peers:new Map(),handled:new Set(),next:2,locked:false,pending:false,created:false,poll:null,found:new Map(),listing:random(16,'abcdefghijklmnopqrstuvwxyz0123456789')}; }
+  function session(role,code,game) { return {role,code,game,relayOnly:(App.netMode&&App.netMode()==='family-online')||!window.RTCPeerConnection,peers:new Map(),handled:new Set(),next:2,locked:false,pending:false,created:false,poll:null,found:new Map(),listing:random(16,'abcdefghijklmnopqrstuvwxyz0123456789')}; }
   async function host(s) {
     try {
       s.family=await App.FamilyWifi.context();
@@ -328,13 +338,13 @@
         if (L!==s) return;
         if (!old) break; if (i===4) throw Error('No free code');
       }
-      await request('PUT', s.code+'/info', {transport:KIND,game:s.game,host:id(),group:s.family.hash,ts:Date.now(),relay:true});
+      await request('PUT', s.code+'/info', {transport:KIND,game:s.game,host:id(),group:s.family.hash,ts:Date.now(),relay:true,relayOnly:s.relayOnly});
       s.created=true;
       if (L!==s) {request('DELETE',s.code).catch(()=>{});return;}
       emit(s,{e:'hosting',ip:s.code});
       advertise(s);s.adTimer=setInterval(()=>advertise(s),10000);
       s.poll=setInterval(()=>hostPoll(s),350);hostPoll(s);
-    } catch (_) { if(L===s)emit(s,{e:'error',msg:'Could not open the family Wi-Fi game. Check internet or choose Online.'}); }
+    } catch (_) { if(L===s)emit(s,{e:'error',msg:'Could not open the family game. Check internet and try again.'}); }
   }
   async function advertise(s){
     if(L!==s||s.locked||!s.family||s.adBusy)return;

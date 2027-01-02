@@ -109,6 +109,27 @@ function device(id,secret=family,RTC=PC,timer=setTimeout,useStream=true){let eve
     await until(()=>blocked.events.some(e=>e.e==='connected')&&relayHost.events.some(e=>e.e==='connected'));assert.equal(ids,beforeRtc,'recently blocked direct route must not create another WebRTC connection');
     console.log('Family join: bounded first ICE attempt, subsequent join uses the working relay immediately.');
   }finally{blocked.net.close();relayHost.net.close();}
+  // Code-free Internet mode: either side may choose Online. No WebRTC
+  // construction or ICE timeout, even on the first meeting between devices.
+  for(const [hostMode,guestMode,guestRtc] of [['family-online','family-online',PC],['direct','family-online',PC],['family-online','direct',PC],['direct','direct',null]]){
+    const h=device('online01'),g=device('online02',family,guestRtc),outsider=device('outside1','b'.repeat(64));
+    h.App.netMode=()=>hostMode;g.App.netMode=()=>guestMode;
+    try{
+      const beforeRtc=ids;
+      h.net.host('Online Host~ludo-room~online01');await until(()=>h.events.some(e=>e.e==='hosting'));
+      g.net.discover('ludo-room');outsider.net.discover('ludo-room');await until(()=>g.events.some(e=>e.e==='found'));
+      assert(!outsider.events.some(e=>e.e==='found'));
+      g.net.join(g.events.find(e=>e.e==='found').name);
+      await until(()=>h.events.some(e=>e.e==='connected')&&g.events.some(e=>e.e==='connected'));
+      assert.equal(ids,beforeRtc,'Online mode must skip WebRTC');
+      assert.equal(h.events.find(e=>e.e==='connected').transport,'relay');
+      assert.equal(g.events.find(e=>e.e==='connected').transport,'relay');
+      assert(!g.events.some(e=>e.e==='progress'&&e.msg.includes('unavailable')));
+      h.net.lock();h.net.send('online-host-move');g.net.send('online-guest-move');
+      await until(()=>h.events.some(e=>e.data==='online-guest-move')&&g.events.some(e=>e.data==='online-host-move'));
+    }finally{h.net.close();g.net.close();outsider.net.close();}
+  }
+  console.log('Family Online: encrypted code-free discovery, outsider exclusion, mixed modes, relay moves and zero RTC attempts passed.');
   // User-facing end to end: find a family game, tap its Join button, exchange
   // the actual lobby hello/roster, start, and send a game move over the relay.
   function lobby(id,name,RTC){

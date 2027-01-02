@@ -12,7 +12,7 @@
      treated as gone. The host deletes the room when it closes it.
    Only names, colours and moves are stored, and only while a game is open.
 
-   App.netMode() supports native Wi-Fi, browser direct, or online. Persistent online aliases resolve to fresh legacy-compatible rooms. App.netLink is what net.js talks to. */
+   App.netMode() supports native Wi-Fi, browser family Wi-Fi/online, or legacy code-based online. Persistent online aliases resolve to fresh legacy-compatible rooms. App.netLink is what net.js talks to. */
 (function () {
   'use strict';
   var DB = window.__TEST_DB || 'https://ananya-games-default-rtdb.asia-southeast1.firebasedatabase.app';
@@ -281,14 +281,18 @@
   var hasWifi = !!window.AndroidNet, hasDirect = !!App.WifiDirectNet;
   App.netMode = function () {
     if (hasWifi) return S.get('net.mode', 'wifi') === 'online' ? 'online' : 'wifi';
-    return hasDirect && S.get('net.mode', 'online') === 'direct' ? 'direct' : 'online';
+    if (!hasDirect) return 'online';
+    var saved = S.get('net.mode', 'family-online');
+    // Migrate the old Online selection to code-free family play. Explicitly
+    // selecting Use code stores a distinct preference; the native APK is unchanged.
+    return saved === 'direct' ? 'direct' : saved === 'code' ? 'online' : 'family-online';
   };
   App.netCanChoose = hasWifi || hasDirect;
   App.setNetMode = function (m) {
-    if (m !== 'online' && !(m === 'wifi' && hasWifi) && !(m === 'direct' && hasDirect)) return;
-    if (m !== App.netMode()) { App.netLink.close(); S.set('net.mode', m); }
+    if (m !== 'online' && !(m === 'wifi' && hasWifi) && !((m === 'direct' || m === 'family-online') && hasDirect)) return;
+    if (m !== App.netMode()) { App.netLink.close(); S.set('net.mode', m === 'online' && hasDirect && !hasWifi ? 'code' : m); }
   };
-  function cur() { var m = App.netMode(); return m === 'direct' ? App.WifiDirectNet : m === 'wifi' ? window.AndroidNet : Online; }
+  function cur() { var m = App.netMode(); return (m === 'direct' || m === 'family-online') ? App.WifiDirectNet : m === 'wifi' ? window.AndroidNet : Online; }
   var link = {};
   ['myIp', 'host', 'discover', 'stopDiscover', 'join', 'joinIp', 'send', 'sendTo', 'setMaxPeers', 'drop', 'lock', 'close', 'settle'].forEach(function (k) {
     link[k] = function () { var t = cur(); return t && t[k] ? t[k].apply(t, arguments) : undefined; };
