@@ -39,6 +39,7 @@
     intro: 'Race your puffin to square 100. Climb the ladders, dodge the snakes!',
     colors: COLORS,
     roomBots: true,
+    syncAnimation: true,
     options: [{ key: 'dice', label: 'Roll with', def: 'dice', choices: [['dice', '&#x1F3B2; Dice'], ['kattai', 'Dhaya kattai']] }],
     init: function (players) {
       return { ps: players.map(function (p) { return { id: p.id, name: p.name, bot: !!p.bot, c: p.color, pos: 0, gone: false }; }), turn: 0, dice: 0, last: null, winner: -1, done: [], over: false };
@@ -73,12 +74,12 @@
   });
 
   // ---------------------------------------------------------------- the screen
-  var cv, ctx, api, el, shown = null, anim = null, lastSeq = 0;
+  var cv, ctx, api, el, shown = null, anim = null, lastSeq = 0, boardCache = null;
   function mount(root, a) {
     api = a; el = root;
     root.innerHTML = '<div class="tg-players"></div><div class="tg-board"><canvas class="sl-canvas" width="400" height="400"></canvas></div>' +
       '<div class="tg-bar"><div class="tg-dicebox"></div><div class="tg-status"></div><button class="btn tg-roll">&#x1F3B2; Roll</button></div><div class="tg-end"></div>';
-    cv = root.querySelector('canvas'); ctx = cv.getContext('2d');
+    cv = root.querySelector('canvas'); ctx = cv.getContext('2d');boardCache=null;
     holdToRoll(root);
     root.querySelector('.tg-end').addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
@@ -89,20 +90,23 @@
   }
   function size() {
     if (!cv) return;
-    var w = Math.min(window.innerWidth - 24, 460, window.innerHeight - 290), dpr = window.devicePixelRatio || 1;
-    cv.style.width = w + 'px'; cv.style.height = w + 'px'; cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr);
+    var w = Math.max(1,Math.min(window.innerWidth - 24, 460, window.innerHeight - 290)), dpr = window.devicePixelRatio || 1;
+    cv.style.width = w + 'px'; cv.style.height = w + 'px';
+    var px=Math.round(w*dpr);if(cv.width!==px||cv.height!==px){cv.width=px;cv.height=px;boardCache=null;}
   }
   var cur = null, meI = 0, flags = {};
   function draw(st, me, f) {
     cur = st; meI = me; flags = f;
     if (!shown) shown = st.ps.map(function (p) { return p.pos; });
-    if (st.seq < lastSeq || st.ps.length !== shown.length) shown = st.ps.map(function (p) { return p.pos; });
+    if (st.seq < lastSeq || st.ps.length !== shown.length) {anim=null;shown=st.ps.map(function(p){return p.pos;});}
     // animate the move that just happened: step square by square, then slide along the ladder or snake
     if (st.last && st.seq !== lastSeq && shown[st.last.p] !== st.last.to) {
-      if (anim) shown[anim.p] = anim.to;   // a new move came in: finish the last one where it really ended
+      // The latest authoritative state always corrects all other puffins, even
+      // if a slower client skipped a frame or received the next move early.
+      shown=st.ps.map(function(p){return p.pos;});
       var L = st.last, steps = [];
       for (var s = L.from + 1; s <= L.mid && L.mid !== L.from; s++) steps.push(s);
-      anim = { p: L.p, to: L.to, steps: steps, slide: L.to !== L.mid ? [L.mid, L.to] : null, t0: performance.now() };
+      anim = { p: L.p, to: L.to, steps: steps, slide: L.to !== L.mid ? [L.mid, L.to] : null, t0: performance.now() - Math.max(0,f.animationAgeMs||0) };
       shown[L.p] = L.from;
       App.vibrate(15);
     } else if (!anim) shown = st.ps.map(function (p) { return p.pos; });
@@ -183,21 +187,25 @@
   var raf = 0;
   function loop() {
     cancelAnimationFrame(raf);
+    var first=true;
     (function frame() {
       if (!cur || !document.getElementById('screen-snakes').classList.contains('active')) return;
-      if (anim) {
-        var t = (performance.now() - anim.t0) / 170, k = Math.floor(t);
-        if (k < anim.steps.length) shown[anim.p] = anim.steps[k];
-        else if (anim.slide && t < anim.steps.length + 4) { anim.slideT = (t - anim.steps.length) / 4; shown[anim.p] = anim.slide[0]; }
-        else { shown[anim.p] = cur.ps[anim.p].pos; anim = null; ui(); }
+      var dirty=first;first=false;
+      if(anim){
+        var t=(performance.now()-anim.t0)/170,k=Math.floor(t);
+        if(k<anim.steps.length){var pos=anim.steps[Math.max(0,k)];if(shown[anim.p]!==pos){shown[anim.p]=pos;dirty=true;}}
+        else if(anim.slide&&t<anim.steps.length+4){anim.slideT=(t-anim.steps.length)/4;shown[anim.p]=anim.slide[0];dirty=true;}
+        else{shown[anim.p]=cur.ps[anim.p].pos;anim=null;dirty=true;ui();}
       }
-      paint();
-      if (anim) raf = requestAnimationFrame(frame);
+      if(dirty)paint();
+      if(anim)raf=requestAnimationFrame(frame);
     })();
   }
 
-  function paint() {
-    var W = cv.width, s = W / 10;
+  function center(n,s){var p=cell(n);return [p.c*s+s/2,p.r*s+s/2];}
+  function paintStatic() {
+    boardCache=document.createElement('canvas');boardCache.width=boardCache.height=cv.width;
+    var ctx=boardCache.getContext('2d'),W=cv.width,s=W/10;
     ctx.save(); ctx.clearRect(0, 0, W, W);
     var tint = ['#fff4d6', '#ffe0e6', '#dff3ff', '#e2f7d8', '#efe4ff'];
     for (var n = 1; n <= 100; n++) {
@@ -208,7 +216,7 @@
       ctx.fillStyle = n === 100 ? '#c0392b' : 'rgba(40,40,70,.55)'; ctx.font = 'bold ' + Math.round(s * 0.24) + 'px system-ui'; ctx.textAlign = 'left';
       ctx.fillText(n === 100 ? '100 ★' : n, x + s * 0.07, y + s * 0.27);
     }
-    function ctr(n) { var p = cell(n); return [p.c * s + s / 2, p.r * s + s / 2]; }
+    function ctr(n){return center(n,s);}
     // ladders
     Object.keys(JUMPS).forEach(function (a) {
       a = +a; var b = JUMPS[a]; if (b < a) return;
@@ -236,6 +244,13 @@
       [-1, 1].forEach(function (k) { var ex = H[0] + nx * k * s * 0.07, ey = H[1] + ny * k * s * 0.07; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ex, ey, s * 0.05, 0, 7); ctx.fill(); ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(ex, ey, s * 0.025, 0, 7); ctx.fill(); });
       ctx.strokeStyle = '#e5303a'; ctx.lineWidth = s * 0.025; ctx.beginPath(); ctx.moveTo(H[0] - dx / len * s * 0.18, H[1] - dy / len * s * 0.18); ctx.lineTo(H[0] - dx / len * s * 0.3, H[1] - dy / len * s * 0.3); ctx.stroke();
     });
+    ctx.restore();
+  }
+  function paint(){
+    var W=cv.width,s=W/10;
+    if(!boardCache||boardCache.width!==W)paintStatic();
+    ctx.save();ctx.clearRect(0,0,W,W);ctx.drawImage(boardCache,0,0);
+    function ctr(n){return center(n,s);}
     // the puffins
     var placed = {};
     cur.ps.forEach(function (p, i) {

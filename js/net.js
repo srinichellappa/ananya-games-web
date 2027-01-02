@@ -350,8 +350,8 @@
     m._f = from.id;
     // Only the host applies these actions. Other players receive the resulting
     // board, never needing the original command ahead of the confirmed state.
-    var hostAction = online() && (m.t === 'tg-act' ||
-      (R.game === 'wordtiles' && m.t === 'move'));
+    var hostAction = m.t === 'tg-sync' || (online() && (m.t === 'tg-act' ||
+      (R.game === 'wordtiles' && m.t === 'move')));
     if (!hostAction) {
       R.players.forEach(function (p) {
         if (p.id !== me.id && p.c !== c && (!m._to || p.id === m._to || !online())) rawTo(p.c, m);

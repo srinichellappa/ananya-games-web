@@ -12,9 +12,9 @@
   function random(n, chars) { return Array.from(crypto.getRandomValues(new Uint8Array(n)), b => chars[b % chars.length]).join(''); }
   function id() { return S.get('net.id', ''); }
   function emit(s, e) { queueMicrotask(function () { if (L === s && window.__netEvent) window.__netEvent(JSON.stringify(e)); }); }
-  function request(method, path, body) {
+  function request(method, path, body, priority) {
     var controller = new AbortController(), timer = setTimeout(() => controller.abort(), 7000);
-    var opts = { method, signal: controller.signal, cache: 'no-store' };
+    var opts = { method, signal: controller.signal, cache: 'no-store', priority:priority||'auto' };
     if (body !== undefined) { opts.headers = { 'Content-Type': 'application/json' }; opts.body = JSON.stringify(body); }
     return fetch(DB + '/rooms/' + path + '.json', opts).then(r => {
       if (!r.ok) throw Error('Signal HTTP ' + r.status); return r.json();
@@ -29,7 +29,8 @@
   }
   function clearPeer(p) {
     clearTimeout(p.timeout);clearTimeout(p.disconnected);clearTimeout(p.directTimer);
-    clearInterval(p.relayPoll);clearInterval(p.beat);closeRtc(p);
+    clearInterval(p.relayPoll);clearInterval(p.beat);clearTimeout(p.cleanupTimer);
+    if(p.stream){p.stream.close();p.stream=null;}closeRtc(p);
   }
   function forget(s,p,reason,notify) {
     if (!valid(s,p)) return;
@@ -95,40 +96,88 @@
   function inbox(s,p){return s.code+'/relay/'+p.key+'/to-'+s.role;}
   function outbox(s,p){return s.code+'/relay/'+p.key+'/to-'+(s.role==='host'?'guest':'host');}
   function enqueueRelay(s,p,value){
-    var path=outbox(s,p)+'/'+String(++p.tx).padStart(10,'0');
+    var box=outbox(s,p),key=String(++p.tx).padStart(10,'0'),path=box+'/'+key;
+    p.lastTx=Date.now();
+    // Write to a stable mailbox URL, rather than a new URL for every move.
+    // This also allows the browser to reuse its CORS preflight where supported.
     p.chain=p.chain.catch(()=>{}).then(async()=>{
-      var sealed=await s.family.seal(value,path);
-      for(var i=0;i<3;i++)try{await request('PUT',path,sealed);return;}catch(e){if(i===2)throw e;}
+      var sealed=await s.family.seal(value,path),batch={};batch[key]=sealed;
+      for(var i=0;i<3;i++)try{await request('PATCH',box,batch,value.ping?'low':'high');return;}catch(e){if(i===2)throw e;}
     });
     p.chain.catch(()=>{if(valid(s,p))forget(s,p,'lost',true);});
     return p.chain;
   }
   function relayStart(s,p){
     if(!valid(s,p))return;
-    p.transport='relay';p.tx=0;p.rx=0;p.chain=Promise.resolve();p.lastRx=Date.now();
-    var busy=false;
-    async function poll(){
-      if(!valid(s,p)||busy)return;
-      if(Date.now()-p.lastRx>65000){forget(s,p,'lost',true);return;}
-      busy=true;
+    p.transport='relay';p.tx=0;p.rx=0;p.chain=Promise.resolve();p.lastRx=Date.now();p.lastTx=0;
+    var box=inbox(s,p),buffer=new Map(),cleanup={},draining=false,polling=false,streamReady=false,lastPoll=0;
+    function ack(key){
+      cleanup[key]=null;
+      if(p.cleanupTimer)return;
+      p.cleanupTimer=setTimeout(()=>{
+        p.cleanupTimer=null;var batch=cleanup;cleanup={};
+        if(valid(s,p))request('PATCH',box,batch,'low').catch(()=>{});
+      },250);
+    }
+    async function drain(){
+      if(draining)return;draining=true;
       try{
-        var box=await request('GET',inbox(s,p));if(!valid(s,p))return;
-        for(var k of Object.keys(box||{}).sort()){
-          if(!/^\d{10}$/.test(k))continue;
-          var seq=Number(k), path=inbox(s,p)+'/'+k;
-          if(seq<=p.rx){request('DELETE',path).catch(()=>{});continue;}
-          if(seq!==p.rx+1)break;
-          var m=await s.family.open(box[k],path);if(!valid(s,p))return;
-          p.rx=seq;p.lastRx=Date.now();request('DELETE',path).catch(()=>{});
+        while(valid(s,p)){
+          var seq=p.rx+1,key=String(seq).padStart(10,'0'),value=buffer.get(seq);
+          if(!value)break;
+          buffer.delete(seq);
+          var m;
+          try{m=await s.family.open(value,box+'/'+key);}catch(_){break;}
+          if(!valid(s,p))return;
+          p.rx=seq;buffer.delete(seq);p.lastRx=Date.now();ack(key);
           if(!p.open&&!m.close)opened(s,p);
           if(m.close){forget(s,p,'peer-left',true);return;}
           if(typeof m.data==='string')emit(s,{e:'msg',c:p.c,data:m.data});
         }
-      }catch(_){}finally{busy=false;}
+      }finally{draining=false;}
     }
+    function take(obj){
+      if(!valid(s,p)||!obj||typeof obj!=='object')return;
+      Object.keys(obj).forEach(key=>{
+        if(!/^\d{10}$/.test(key)||!obj[key])return;
+        var seq=Number(key);if(seq<=p.rx){ack(key);return;}
+        buffer.set(seq,obj[key]);
+      });
+      drain();
+    }
+    async function poll(){
+      if(!valid(s,p)||polling)return;
+      polling=true;lastPoll=Date.now();
+      try{take(await request('GET',box));}catch(_){}finally{polling=false;}
+    }
+    // A Firebase REST stream pushes each new encrypted envelope immediately.
+    // Sequence buffering handles snapshots, child puts, patches, retries and
+    // reconnects in exactly the same order. Poll only if SSE is unavailable,
+    // interrupted or stale (backgrounded mobile browsers can suspend streams).
+    if(typeof EventSource!=='undefined')try{
+      var es=p.stream=new EventSource(DB+'/rooms/'+box+'.json');
+      function onData(ev){
+        if(!valid(s,p)||p.stream!==es)return;
+        var d;try{d=JSON.parse(ev.data);}catch(_){return;}
+        streamReady=true;
+        if(d.path==='/')take(d.data);
+        else if(/^\/\d{10}$/.test(d.path)){var entry={};entry[d.path.slice(1)]=d.data;take(entry);}
+        else if(d.data)poll();
+      }
+      es.addEventListener('put',onData);es.addEventListener('patch',onData);
+      es.onerror=()=>{streamReady=false;poll();};
+      var cancel=()=>{es.close();if(p.stream===es)p.stream=null;streamReady=false;poll();};
+      es.addEventListener('cancel',cancel);es.addEventListener('auth_revoked',cancel);
+    }catch(_){streamReady=false;}
     if(s.role==='guest'){opened(s,p);enqueueRelay(s,p,{ping:true});}
-    p.relayPoll=setInterval(poll,500);poll();
-    p.beat=setInterval(()=>{if(valid(s,p)&&p.open)enqueueRelay(s,p,{ping:true});},15000);
+    p.relayPoll=setInterval(()=>{
+      if(!valid(s,p))return;
+      var now=Date.now();if(now-p.lastRx>65000){forget(s,p,'lost',true);return;}
+      // Periodic safety snapshot closes gaps if a stream silently missed an event.
+      if(!streamReady||now-p.lastRx>20000||now-lastPoll>15000||(buffer.size&&!draining&&!buffer.has(p.rx+1)))poll();
+    },350);
+    poll();
+    p.beat=setInterval(()=>{if(valid(s,p)&&p.open&&Date.now()-p.lastTx>=12000)enqueueRelay(s,p,{ping:true});},15000);
   }
   function switchToRelay(s,p){
     if(!valid(s,p)||p.open||p.transport!=='direct')return;

@@ -25,6 +25,7 @@
   var esc = App.esc;
   App.TurnGame = function (cfg) {
     var me = App.Net.me, st = null, mode = null, players = [], timers = [], meIdx = 0;
+    var clockOffset=null,clockProbe=null,clockId=0,bestRtt=Infinity,animationAge=0;
     var topEl, netEl, playEl, pickEl, MAX = cfg.max || 4, BOTS = ['Computer', 'Robo', 'Chip', 'Beep', 'Bolt'];
     function over(s) { return s.over !== undefined ? s.over : s.winner >= 0; }
     cfg.body.innerHTML = '<div class="tg-top"></div><div class="tg-net"></div><div class="tg-pick" style="display:none"></div><div class="tg-play" style="display:none"></div>';
@@ -33,6 +34,27 @@
 
     function clearT() { timers.forEach(clearTimeout); timers = []; }
     function isHost() { return mode === 'solo' || App.Net.isHost(); }
+    // Sync the visual start time, not the dice result. Use an RTT midpoint
+    // to estimate host clock offset (phones may have different wall clocks).
+    function resetClock(){clockOffset=null;clockProbe=null;bestRtt=Infinity;animationAge=0;}
+    function mono(){return typeof performance!=='undefined'?performance.now():Date.now();}
+    function probeClock(){
+      if(!cfg.syncAnimation||mode!=='room'||isHost())return;
+      clockProbe={id:++clockId,time:Date.now(),mono:mono()};
+      App.Net.send({t:'tg-sync',id:clockProbe.id});
+    }
+    function takeClock(m){
+      if(!clockProbe||m.id!==clockProbe.id||!Number.isFinite(m.hostTime))return;
+      var rtt=mono()-clockProbe.mono,now=Date.now();
+      if(rtt>=0&&rtt<=4000&&rtt<bestRtt&&Math.abs(now-clockProbe.time-rtt)<150){
+        bestRtt=rtt;clockOffset=m.hostTime-(clockProbe.time+rtt/2);
+      }
+      clockProbe=null;
+    }
+    function stateMessage(){
+      var m={t:'tg-st',st:st};if(cfg.syncAnimation)m.sentAt=Date.now();return m;
+    }
+    function sendState(){App.Net.send(stateMessage());}
     // Guest feedback only. The host remains the sole source of dice values.
     var pending = null;
     function clearRoll() {
@@ -59,7 +81,7 @@
     }
     function home() {
       clearRoll();
-      clearT(); st = null; mode = null;
+      clearT(); resetClock(); st = null; mode = null;
       cfg.tag.textContent = cfg.tagText || '2–4 players';
       playEl.style.display = 'none'; pickEl.style.display = 'none'; topEl.style.display = ''; netEl.style.display = '';
       topEl.innerHTML = optionsHtml() + '<div class="q-card tg-solo"><h3>&#x1F916; Play with the computer</h3><p class="q-intro dq-small">' + cfg.intro + '</p>' +
@@ -84,7 +106,7 @@
       if (!cfg.colors) return play();
       players.forEach(function (p) { p.color = -1; });
       st = { setup: true, seq: 1, ps: players };
-      if (mode === 'room') App.Net.send({ t: 'tg-st', st: st });
+      if (mode === 'room') sendState();
       show();
     }
     function owner(c) { for (var i = 0; i < st.ps.length; i++) if (st.ps[i].color === c) return st.ps[i]; return null; }
@@ -94,7 +116,7 @@
       if (!owner(c)) st.ps.forEach(function (p) { if (p.id === id) p.color = c; });
       st.seq++;
       if (mode === 'solo') return begin();
-      App.Net.send({ t: 'tg-st', st: st }); render();
+      sendState(); render();
     }
     function begin() {   // everyone has a colour: the computers take what is left, then the game starts
       if (!st || !st.setup || !humansReady()) return;
@@ -113,10 +135,10 @@
       if (!st || !st.setup) return;
       var last = st.ps[st.ps.length - 1]; if (last.bot) { st.ps.pop(); sendSetup(); }
     }
-    function sendSetup() { st.seq++; App.Net.send({ t: 'tg-st', st: st }); render(); }
+    function sendSetup() { st.seq++; sendState(); render(); }
     function play() {
       st = cfg.init(players); st.opts = opts(); st.seq = 1;
-      if (mode === 'room') App.Net.send({ t: 'tg-st', st: st });
+      if (mode === 'room') sendState();
       show(); next();
     }
     function compsHtml() {
@@ -150,7 +172,7 @@
     function render() {
       if (!st) return;
       if (st.setup) return renderPick();
-      cfg.draw(st, meIdx, { host: isHost(), solo: mode === 'solo' });
+      cfg.draw(st, meIdx, { host: isHost(), solo: mode === 'solo', animationAgeMs: animationAge });animationAge=0;
       cfg.tag.textContent = over(st) ? 'Game over' : (st.ps[st.turn].id === me.id ? (me.name && me.name !== 'Player' ? me.name + ' · Your turn' : 'Your turn') : st.ps[st.turn].name + '\'s turn');
     }
     // the host applies an action and tells everyone
@@ -159,7 +181,7 @@
       if (a.type === 'again') { var o = st.opts; st = cfg.init(players, st); st.opts = o || opts(); st.seq = 0; }
       else st = cfg.act(st, pi, a);
       st.seq = (st.seq || 0) + 1;
-      if (mode === 'room') App.Net.send({ t: 'tg-st', st: st });
+      if (mode === 'room') sendState();
       render();
       next();
     }
@@ -195,19 +217,30 @@
       setup();
     }
     function roomStart(ps) {
-      mode = 'room'; players = ps.map(function (p) { return { id: p.id, name: p.name }; });
+      resetClock();mode = 'room'; players = ps.map(function (p) { return { id: p.id, name: p.name }; });
       if (App.Net.isHost()) setup();
-      else { topEl.style.display = 'none'; netEl.style.display = 'none'; }   // the host's first state arrives next
+      else { topEl.style.display = 'none'; netEl.style.display = 'none'; probeClock(); }   // the host's first state arrives next
     }
     function roomMsg(m, fromId) {
-      if (m.t === 'tg-st' && !App.Net.isHost()) { if (!st || m.st.seq >= st.seq || m.st.seq === 1) { clearRoll(); st = m.st; show(); } return; }
+      if(m.t==='tg-sync'&&App.Net.isHost()&&cfg.syncAnimation){App.Net.sendTo(fromId,{t:'tg-clock',id:m.id,hostTime:Date.now()});return;}
+      if(m.t==='tg-clock'&&!App.Net.isHost()&&cfg.syncAnimation){takeClock(m);return;}
+      if (m.t === 'tg-st' && !App.Net.isHost()) {
+        if (!st || m.st.seq >= st.seq || m.st.seq === 1) {
+          var starting=st&&st.setup&&!m.st.setup;
+          clearRoll();st=m.st;
+          // Recalibrate after setup to get another sample before the first roll.
+          if(starting)probeClock();
+          animationAge=cfg.syncAnimation&&clockOffset!==null&&Number.isFinite(m.sentAt)?Math.max(0,Math.min(4000,Date.now()+clockOffset-m.sentAt)):0;
+          show();
+        }return;
+      }
       if (m.t === 'tg-act' && App.Net.isHost() && st) {
         var pi = -1; st.ps.forEach(function (p, i) { if (p.id === fromId) pi = i; });
         if (pi < 0) return;
         if (st.setup) { if (m.a.type === 'color') choose(fromId, m.a.c); return; }
         if (m.a.type === 'end') return;
         if (m.a.type === 'roll' && m.seq != null && m.seq !== st.seq) {
-          App.Net.sendTo(fromId, { t: 'tg-st', st: st });
+          App.Net.sendTo(fromId,stateMessage());
           return;
         }
         if (m.a.type === 'again' || pi === st.turn) apply(pi, m.a);
@@ -216,10 +249,10 @@
     function roomLeft(p) {
       if (!st) return;
       if (st.setup) {
-        if (App.Net.isHost()) { players = st.ps = st.ps.filter(function (x) { return x.id !== p.id; }); st.seq++; App.Net.send({ t: 'tg-st', st: st }); show(); }
+        if (App.Net.isHost()) { players = st.ps = st.ps.filter(function (x) { return x.id !== p.id; }); st.seq++; sendState(); show(); }
         return;
       }
-      if (App.Net.isHost()) { st = cfg.act(st, -1, { type: 'gone', id: p.id }); st.seq++; App.Net.send({ t: 'tg-st', st: st }); render(); next(); }
+      if (App.Net.isHost()) { st = cfg.act(st, -1, { type: 'gone', id: p.id }); st.seq++; sendState(); render(); next(); }
       var b = document.createElement('div'); b.className = 'dq-banner'; b.textContent = p.name + ' left the game.';
       playEl.insertBefore(b, playEl.firstChild);
     }
@@ -247,7 +280,7 @@
     });
     return {
       show: function () { if (!st && !App.Net.inRoom()) home(); },
-      hide: function () { clearRoll(); clearT(); App.Net.leaveRoom(); st = null; mode = null; },
+      hide: function () { clearRoll(); clearT(); resetClock(); App.Net.leaveRoom(); st = null; mode = null; },
       state: function () { return st; }, solo: solo, act: api.act, rules: cfg
     };
   };
@@ -278,4 +311,5 @@
   };
   App.tgEsc = esc;
 })();
+
 

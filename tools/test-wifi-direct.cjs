@@ -1,14 +1,33 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),crypto=require('node:crypto');
 const familyCode=fs.readFileSync(require('node:path').join(__dirname,'../js/family-wifi.js'),'utf8');
 const code=fs.readFileSync(require('node:path').join(__dirname,'../js/wifi-direct.js'),'utf8');
-let db={},online=true,requests=0,ids=0;const rtc=new Map(),writes=[];
+let db={},online=true,requests=0,ids=0,denyRelayReads=false;const rtc=new Map(),writes=[],streams=new Set();
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,ms=7000){const end=Date.now()+ms;while(!fn()){if(Date.now()>end)throw Error('Timed out');await wait(20);}}
+function pathOf(url){return new URL(url).pathname.replace(/^\/rooms\//,'').replace(/\.json$/,'').split('/');}
+function valueAt(url){return pathOf(url).reduce((v,k)=>v?.[k],db)??null;}
+class FakeEventSource{
+  constructor(url){this.url=url;this.handlers={};this.paused=false;streams.add(this);queueMicrotask(()=>this.dispatch('put',{path:'/',data:valueAt(url)}));}
+  addEventListener(k,fn){this.handlers[k]=fn;}
+  dispatch(k,data){if(streams.has(this)&&!this.paused)this.handlers[k]?.({data:JSON.stringify(data)});}
+  close(){streams.delete(this);}
+  fail(){this.paused=true;this.onerror?.();}
+  resume(){this.paused=false;this.dispatch('put',{path:'/',data:valueAt(this.url)});}
+}
 function fakeFetch(url,opts){
-  requests++;if(!online)return Promise.reject(Error('offline'));
-  let path=new URL(url).pathname.replace(/^\/rooms\//,'').replace(/\.json$/,'').split('/');
+  requests++;if(!online||(denyRelayReads&&opts.method==='GET'&&url.includes('/relay/')))return Promise.reject(Error('offline'));
+  let path=pathOf(url),full=path.join('/');
   let node=db;while(path.length>1){const k=path.shift();if(!node[k]){if(opts.method==='GET'||opts.method==='DELETE')return Promise.resolve({ok:true,json:async()=>null});node[k]={};}node=node[k];}
-  let k=path[0];if(opts.method==='PUT'){node[k]=JSON.parse(opts.body);writes.push({url,value:node[k]});}else if(opts.method==='DELETE')delete node[k];
+  let k=path[0],body=opts.body?JSON.parse(opts.body):null;
+  if(opts.method==='PUT'){node[k]=body;writes.push({url,value:body});}
+  else if(opts.method==='PATCH'){
+    node[k]=node[k]||{};for(const [key,value] of Object.entries(body)){if(value===null)delete node[k][key];else{node[k][key]=value;writes.push({url:url.replace(/\.json$/,'/'+key+'.json'),value});}}
+  }else if(opts.method==='DELETE')delete node[k];
+  if(opts.method!=='GET')for(const es of streams){
+    const at=pathOf(es.url).join('/');
+    if(at===full||full.startsWith(at+'/')){const rel=full===at?'/':'/'+full.slice(at.length+1);queueMicrotask(()=>es.dispatch(opts.method==='PATCH'?'patch':'put',{path:rel,data:body}));}
+    else if(at.startsWith(full+'/'))queueMicrotask(()=>es.dispatch('put',{path:'/',data:valueAt(es.url)}));
+  }
   return Promise.resolve({ok:true,json:async()=>structuredClone(node[k]??null)});
 }
 class Channel{
@@ -29,7 +48,7 @@ class PC{
   close(){this.dc?.close();this.connectionState='closed';rtc.delete(this.id);}
 }
 const family='a'.repeat(64);
-function device(id,secret=family,RTC=PC,timer=setTimeout){let events=[];const App={Store:{get:k=>k==='net.id'?id:k==='wifi.family'?secret:''}};let ctx={App,RTCPeerConnection:RTC,crypto:crypto.webcrypto,fetch:fakeFetch,AbortController,setTimeout:timer,clearTimeout,setInterval,clearInterval,queueMicrotask,URL,Map,Set,TextEncoder,TextDecoder};ctx.window=ctx;ctx.__netEvent=s=>events.push(JSON.parse(s));vm.createContext(ctx);vm.runInContext(familyCode,ctx);vm.runInContext(code,ctx);return {net:App.WifiDirectNet,events,ctx,App};}
+function device(id,secret=family,RTC=PC,timer=setTimeout,useStream=true){let events=[];const App={Store:{get:k=>k==='net.id'?id:k==='wifi.family'?secret:''}};let ctx={App,RTCPeerConnection:RTC,crypto:crypto.webcrypto,fetch:fakeFetch,AbortController,setTimeout:timer,clearTimeout,setInterval,clearInterval,queueMicrotask,URL,Map,Set,TextEncoder,TextDecoder};if(useStream)ctx.EventSource=FakeEventSource;ctx.window=ctx;ctx.__netEvent=s=>events.push(JSON.parse(s));vm.createContext(ctx);vm.runInContext(familyCode,ctx);vm.runInContext(code,ctx);return {net:App.WifiDirectNet,events,ctx,App};}
 (async()=>{
   let devices=[device('host0001'),device('guest001'),device('guest002'),device('guest003'),device('stranger','b'.repeat(64))], [host,...others]=devices,guests=others.slice(0,3),stranger=others[3];
   try{
@@ -61,7 +80,7 @@ function device(id,secret=family,RTC=PC,timer=setTimeout){let events=[];const Ap
   class SilentPC extends PC {
     async setRemoteDescription(d){if(d.type==='answer')return;await super.setRemoteDescription(d);}
   }
-  const relayHost=device('relay001'),blocked=device('block001',family,BlockedPC),silent=device('silent01',family,SilentPC,(fn,ms)=>setTimeout(fn,ms===12000?1800:ms));
+  const relayHost=device('relay001'),blocked=device('block001',family,BlockedPC),silent=device('silent01',family,SilentPC,(fn,ms)=>setTimeout(fn,ms===12000?1800:ms),false);
   try{
     relayHost.net.setMaxPeers(2);relayHost.net.host('Host~ludo-room~relay001');await until(()=>relayHost.events.some(e=>e.e==='hosting'));
     blocked.net.discover('ludo-room');silent.net.discover('ludo-room');
@@ -99,9 +118,14 @@ function device(id,secret=family,RTC=PC,timer=setTimeout){let events=[];const Ap
     await until(()=>[g,directGuest].every(d=>d.el.innerHTML.includes("You're in!")));
     assert.equal(h.App.Net.players().length,3);assert.match(h.el.innerHTML,/private family internet relay/);assert.match(g.el.innerHTML,/private family internet relay/);assert.doesNotMatch(directGuest.el.innerHTML,/private family internet relay/);
     h.click('rm-start');await until(()=>[h,g,directGuest].every(d=>d.starts.length===1));
+    denyRelayReads=true; // prove the move arrives by push, not the snapshot poll
     g.App.Net.send({t:'tg-act',roll:6});await until(()=>h.moves.length===1);assert.equal(h.moves[0].roll,6);
     h.App.Net.send({t:'tg-state',roll:6});await until(()=>[g,directGuest].every(d=>d.moves.length===1));
     assert.equal(g.moves[0].roll,6);assert.equal(directGuest.moves[0].roll,6);
+    denyRelayReads=false;for(const es of streams)es.fail();
+    g.App.Net.send({t:'tg-act',roll:4});await until(()=>h.moves.length===2);assert.equal(h.moves[1].roll,4);
+    for(const es of streams)es.resume();await wait(100);assert.equal(h.moves.length,2,'stream reconnect must not replay a move');
+    console.log('Push relay: live moves arrive without GET polling; stream failure falls back to polling and reconnect deduplicates.');
     console.log('Actual lobby controller: code-free join, roster, start and synchronized game moves work in a mixed direct/relay room.');
-  }finally{for(const d of [h,g,directGuest])d.App.Net.leaveRoom();}
+  }finally{denyRelayReads=false;for(const d of [h,g,directGuest])d.App.Net.leaveRoom();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

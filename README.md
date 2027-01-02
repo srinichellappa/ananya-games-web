@@ -24,6 +24,9 @@ The updater does not clear local progress, nicknames, online codes or family pai
   browser blocks direct connections, both up-to-date devices automatically negotiate a private,
   encrypted Firebase relay; the lobby identifies this fallback and internet must remain enabled.
   No per-game code is needed for either transport. Mixed direct/relay players can share a game.
+  Relay moves are pushed on a live Firebase stream, with ordered, encrypted snapshots as a
+  fallback when a phone loses the stream. Snakes & Ladders caches its static board and estimates
+  the host clock to catch up a delayed animation without changing the host-authoritative result.
 - The native Android app's original offline discovery is unchanged. Native Wi-Fi and browser Wi-Fi
   modes are not interoperable; use Online for cross-app play.
 
