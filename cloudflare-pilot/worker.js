@@ -58,40 +58,56 @@ export class GameRoom extends DurableObject {
   updateListing(entry){this.directory();this.sql.exec("DELETE FROM directory WHERE expiry<=?",Date.now());if(!validToken(entry.id))return;if(!entry.open){this.sql.exec("DELETE FROM directory WHERE id=?",entry.id);return;}this.sql.exec("INSERT OR REPLACE INTO directory VALUES (?,?,?,?)",entry.id,String(entry.label).slice(0,60),entry.players,Date.now()+45000);}
   listRooms(){this.directory();this.sql.exec("DELETE FROM directory WHERE expiry<=?",Date.now());return this.sql.exec("SELECT id,label,players FROM directory ORDER BY expiry DESC LIMIT 50").toArray();}
   async advertise(r){if(!r?.key||!r.scope)return;const owner=r.players.find(p=>p.id===r.host);const connected=this.ctx.getWebSockets().some(s=>s.deserializeAttachment()?.id===r.host);
-    const label=r.scope==='public'?'Snakes & Ladders · game '+r.key.slice(-4).toUpperCase():(owner?.name||'Player')+"'s game";
-    try{await this.env.ROOMS.getByName('directory:'+r.scope).updateListing({id:r.key,label,players:r.players.length,open:!!owner&&connected&&!r.st&&r.players.length<4});}catch(e){console.error('Discovery update failed',String(e));}
+    const label=(owner?.name||'Player')+"'s game";
+    try{await this.env.ROOMS.getByName('directory:'+r.scope+':'+(r.game||'snakes')).updateListing({id:r.key,label,players:r.players.length,open:!!owner&&connected&&!r.st&&!r.started&&r.players.length<(r.max||4)});}catch(e){console.error('Discovery update failed',String(e));}
   }
   read(){const x=this.sql.exec("SELECT data FROM room WHERE id=1").toArray()[0];return x?JSON.parse(x.data):null;}
   async save(r){r.expires=Date.now()+TTL;this.sql.exec("INSERT OR REPLACE INTO room VALUES (1,?)",JSON.stringify(r));await this.schedule(r);}
   async schedule(r){await this.ctx.storage.setAlarm(Math.min(r.expires,r.botAt||Infinity));}
   send(ws,m){try{ws.send(JSON.stringify(m));}catch{}}
-  broadcast(r){for(const ws of this.ctx.getWebSockets()){const a=ws.deserializeAttachment();if(a?.id&&r.players.some(p=>p.id===a.id)){this.send(ws,{t:'room',host:r.host,players:r.players.map(({id,name})=>({id,name})),started:!!r.st});if(r.st)this.send(ws,{t:'tg-st',st:r.st});}}}
-  sync(ws,r){this.send(ws,{t:'room',host:r.host,players:r.players.map(({id,name})=>({id,name})),started:!!r.st});if(r.st)this.send(ws,{t:'tg-st',st:r.st});}
+  broadcast(r){for(const ws of this.ctx.getWebSockets()){const a=ws.deserializeAttachment();if(a?.id&&r.players.some(p=>p.id===a.id)){this.send(ws,{t:'room',host:r.host,players:r.players.map(({id,name})=>({id,name})),started:!!r.st||!!r.started});if(r.st)this.send(ws,{t:'tg-st',st:r.st});}}}
+  sync(ws,r){this.send(ws,{t:'room',host:r.host,players:r.players.map(({id,name})=>({id,name})),started:!!r.st||!!r.started});if(r.st)this.send(ws,{t:'tg-st',st:r.st});}
   async fetch(req){if(req.headers.get('Upgrade')?.toLowerCase()!=='websocket')return new Response('Upgrade required',{status:426});
     if(this.ctx.getWebSockets().length>=12)return new Response('Room connection limit',{status:429});
     const pair=new WebSocketPair();this.ctx.acceptWebSocket(pair[1]);pair[1].serializeAttachment({roomKey:new URL(req.url).pathname.split('/').pop()});return new Response(null,{status:101,webSocket:pair[0]});}
   fail(ws,message,r){this.send(ws,{t:'error',message});if(r?.st)this.send(ws,{t:'tg-st',st:r.st});}
   bot(r){delete r.botAt;const s=r.st;if(s&&!s.setup&&!s.over&&s.ps[s.turn].bot){const L=s.last;r.botAt=Date.now()+850+(L?170*Math.max(0,L.mid-L.from)+(L.to!==L.mid?700:0):0);}}
   async webSocketMessage(ws,raw){
-    if(typeof raw!=='string'||raw.length>2000){ws.close(1009,'Invalid message');return;}
+    if(typeof raw!=='string'||raw.length>131072){ws.close(1009,'Invalid message');return;}
     let m;try{m=JSON.parse(raw);}catch{return;}if(!m||typeof m!=='object')return;
-    if(m.t==='ping'){this.send(ws,{t:'pong',id:m.id});const r=this.read();if(r&&!r.st&&ws.deserializeAttachment()?.id===r.host)await this.advertise(r);return;}
+    if(m.t==='ping'){this.send(ws,{t:'pong',id:m.id});const r=this.read();if(r&&!r.st&&!r.started&&ws.deserializeAttachment()?.id===r.host)await this.advertise(r);return;}
     let r=this.read(),a=ws.deserializeAttachment()||{},p;
     if(r&&r.expires<Date.now()){this.sql.exec("DELETE FROM room");r=null;}
     if(m.t==='hello'){
-      if(a.id||!validToken(m.id)||!validToken(m.token))return this.fail(ws,'Invalid session');
+      if(a.id||!(validToken(m.id)||/^[a-f0-9]{1,8}$/.test(m.id||''))||!validToken(m.token))return this.fail(ws,'Invalid session');
       const scope= m.scope==='public'||/^[a-f0-9]{64}$/.test(m.scope||'')?m.scope:'public';
+      const game=typeof m.game==='string'&&/^[a-z0-9-]{1,30}$/.test(m.game)?m.game:'snakes';
       const name=String(m.name||'Player').trim().slice(0,20)||'Player';
-      if(!r){if(!m.create)return this.fail(ws,'Game not found or expired');r={key:a.roomKey,scope,host:m.id,players:[],opts:{dice:m.dice==='kattai'?'kattai':'dice'},st:null,expires:Date.now()+TTL};}
-      if(r.scope&&r.scope!==scope)return this.fail(ws,'Game not found or expired');
+      if(!r){if(!m.create)return this.fail(ws,'Game not found or expired');r={key:a.roomKey,scope,game,max:game==='snakes'?4:Math.min(6,Math.max(2,Number(m.max)||2)),pair:!!m.pair,host:m.id,players:[],opts:{dice:m.dice==='kattai'?'kattai':'dice'},st:null,expires:Date.now()+TTL};}
+      if((r.game||'snakes')!==game||r.scope&&r.scope!==scope)return this.fail(ws,'Game not found or expired');
       p=r.players.find(q=>q.id===m.id);
       if(p&&p.token!==m.token)return this.fail(ws,'Invalid session');
-      if(!p){if(!m.create&&!this.ctx.getWebSockets().some(s=>s.deserializeAttachment()?.id===r.host))return this.fail(ws,'Host disconnected');if(r.st||r.players.length>=4)return this.fail(ws,'Game already started or full');p={id:m.id,name:r.scope==='public'?(m.id===r.host?'Host':'Player '+(r.players.length+1)):name,token:m.token};r.players.push(p);}
+      if(!p){if(!m.create&&!this.ctx.getWebSockets().some(s=>s.deserializeAttachment()?.id===r.host))return this.fail(ws,'Host disconnected');if(r.st||r.started||r.players.length>=(r.max||4))return this.fail(ws,'Game already started or full');p={id:m.id,name,token:m.token};r.players.push(p);}
       for(const other of this.ctx.getWebSockets()){if(other!==ws&&other.deserializeAttachment()?.id===p.id)other.close(4001,'Reconnected');}
-      ws.serializeAttachment({id:p.id,roomKey:a.roomKey});await this.save(r);this.broadcast(this.read()||r);if(!r.st)await this.advertise(this.read()||r);return;
+      ws.serializeAttachment({id:p.id,roomKey:a.roomKey});if(r.pair&&r.players.length===2)r.started=true;await this.save(r);this.broadcast(this.read()||r);if(!r.st)await this.advertise(this.read()||r);return;
     }
     if(!r||!a.id||(p=r.players.find(q=>q.id===a.id))==null)return this.fail(ws,'Join a game first');
     const host=a.id===r.host;
+    if(r.game&&r.game!=='snakes'){
+      if(m.t==='leave'){await this.depart(r,a.id,ws);return;}
+      if(m.t==='start'){
+        if(!host||r.started||r.players.length<2)return this.fail(ws,'Wait for another player');
+        r.started=true;await this.save(r);this.broadcast(r);await this.advertise(r);return;
+      }
+      if(m.t==='relay'&&r.started&&m.msg&&typeof m.msg==='object'&&!Array.isArray(m.msg)){
+        for(const other of this.ctx.getWebSockets()){
+          const to=other.deserializeAttachment()?.id;
+          if(to&&to!==a.id&&r.players.some(q=>q.id===to)&&(!m.to||m.to===to))this.send(other,{t:'relay',from:a.id,msg:m.msg});
+        }
+        return;
+      }
+      return;
+    }
     if(m.t==='leave'){
       if(!r.st){r.players=r.players.filter(q=>q.id!==a.id);if(host&&r.players.length)r.host=r.players[0].id;}
       else if(!r.st.over){if(r.st.setup){r.st.ps=r.st.ps.filter(q=>q.id!==a.id);r.players=r.players.filter(q=>q.id!==a.id);if(host&&r.players.length)r.host=r.players[0].id;if(!r.players.length)r.st=null;else r.st.seq++;}else{r.st=applyAction(r.st,-1,{type:'gone',id:a.id});r.st.seq++;this.bot(r);}}
@@ -104,7 +120,7 @@ export class GameRoom extends DurableObject {
     if(m.t!=='action'||!r.st||!m.a)return;
     let s=r.st;const act=m.a,pi=s.ps.findIndex(q=>q.id===a.id);
     if(pi<0||s.ps[pi].gone)return this.fail(ws,'Player not active',r);
-    if(m.seq!==s.seq)return this.fail(ws,'Board updated; retry',r);
+    if(m.seq!==s.seq&&!(s.setup&&act.type==='color'&&Number.isInteger(m.seq)&&m.seq>=1&&m.seq<s.seq))return this.fail(ws,'Board updated; retry',r);
     if(s.setup){
       if(act.type==='color'&&Number.isInteger(act.c)&&act.c>=0&&act.c<9&&!s.ps.some(q=>q.id!==a.id&&q.color===act.c)){s.ps[pi].color=act.c;}
       else if(host&&act.type==='addbot'&&s.ps.length<4){let n=s.ps.filter(q=>q.bot).length;s.ps.push({id:'bot'+n,name:BOT_NAMES[n],bot:true,color:-1});}
@@ -117,23 +133,34 @@ export class GameRoom extends DurableObject {
     else return this.fail(ws,'Action not allowed',r);
     r.st.seq++;this.bot(r);await this.save(r);this.broadcast(this.read()||r);
   }
+  async depart(r,id,ws){
+    const gone=r.players.find(p=>p.id===id);if(!gone)return;
+    if(id===r.host||r.pair){
+      r.players=[];r.started=true;await this.save(r);await this.advertise(r);
+      for(const other of this.ctx.getWebSockets())if(other!==ws){this.send(other,{t:'closed',reason:id===r.host?'host-left':'left'});other.close(1000,'Room closed');}
+      this.sql.exec("DELETE FROM room");try{ws.close(1000,'Left');}catch{}return;
+    }
+    r.players=r.players.filter(p=>p.id!==id);await this.save(r);this.broadcast(r);await this.advertise(r);
+    if(r.started)for(const other of this.ctx.getWebSockets())if(other!==ws&&other.deserializeAttachment()?.id)this.send(other,{t:'left',player:{id:gone.id,name:gone.name}});
+    try{ws.close(1000,'Left');}catch{}
+  }
   async alarm(){const r=this.read();if(!r)return;if(r.expires<=Date.now()){for(const ws of this.ctx.getWebSockets())ws.close(1000,'Room expired');this.sql.exec("DELETE FROM room");return;}if(r.botAt&&r.botAt<=Date.now()){let s=r.st;if(s&&!s.setup&&!s.over&&s.ps[s.turn].bot){r.st=applyAction(s,s.turn,{type:'roll'});r.st.seq++;}this.bot(r);await this.save(r);this.broadcast(this.read()||r);}else await this.schedule(r);}
-  async webSocketClose(ws,code){try{ws.close(code===1006?1000:code,'Closed');}catch{}const r=this.read();if(r?.key&&r.scope&&!r.st&&ws.deserializeAttachment()?.id===r.host&&!this.ctx.getWebSockets().some(s=>s!==ws&&s.deserializeAttachment()?.id===r.host)){try{await this.env.ROOMS.getByName('directory:'+r.scope).updateListing({id:r.key,open:false});}catch{}}}
+  async webSocketClose(ws,code){try{ws.close(code===1006?1000:code,'Closed');}catch{}const r=this.read();const id=ws.deserializeAttachment()?.id;if(r?.game&&r.game!=='snakes'&&id&&!this.ctx.getWebSockets().some(s=>s!==ws&&s.deserializeAttachment()?.id===id)){await this.depart(r,id,ws);return;}if(r?.key&&r.scope&&!r.st&&ws.deserializeAttachment()?.id===r.host&&!this.ctx.getWebSockets().some(s=>s!==ws&&s.deserializeAttachment()?.id===r.host)){try{await this.env.ROOMS.getByName('directory:'+r.scope+':'+(r.game||'snakes')).updateListing({id:r.key,open:false});}catch{}}}
   webSocketError(ws){try{ws.close(1011,'Connection error');}catch{}}
 }
 const SOURCE='https://raw.githubusercontent.com/srinichellappa/ananya-games-web/a4910e15334174b80f42387e78f4830a1c11a495';
-const MIME={js:'application/javascript',css:'text/css',html:'text/html',json:'application/json',png:'image/png',svg:'image/svg+xml',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav',woff2:'font/woff2',ico:'image/x-icon'};
+const MIME={js:'application/javascript',css:'text/css',html:'text/html',json:'application/json',webmanifest:'application/manifest+json',png:'image/png',svg:'image/svg+xml',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav',woff2:'font/woff2',ico:'image/x-icon'};
 export default {async fetch(req,env){
   const u=new URL(req.url);
-  if(u.pathname==='/health')return Response.json({pilot:true,source:'a4910e15334174b80f42387e78f4830a1c11a495',transport:'WebSocket',version:2});
-  const directory=u.pathname.match(/^\/lobby\/(public|[a-f0-9]{64})$/);
-  if(directory){if(req.method!=='GET')return new Response('Method not allowed',{status:405});return Response.json(await env.ROOMS.getByName('directory:'+directory[1]).listRooms(),{headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex'}});}
+  if(u.pathname==='/health')return Response.json({app:'Ananya Games',source:'a4910e15334174b80f42387e78f4830a1c11a495',transport:'WebSocket',version:3});
+  const directory=u.pathname.match(/^\/lobby\/(public|[a-f0-9]{64})(?:\/([a-z0-9-]{1,30}))?$/);
+  if(directory){if(req.method!=='GET')return new Response('Method not allowed',{status:405});return Response.json(await env.ROOMS.getByName('directory:'+directory[1]+':'+(directory[2]||'snakes')).listRooms(),{headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex'}});}
   const match=u.pathname.match(/^\/ws\/([a-f0-9]{32})$/);
   if(match){if(req.headers.get('Origin')!==u.origin)return new Response('Forbidden',{status:403});return env.ROOMS.getByName(match[1]).fetch(req);}
   if(req.method!=='GET'&&req.method!=='HEAD')return new Response('Method not allowed',{status:405});
   const path=u.pathname==='/'?'/index.html':u.pathname;
   if(assets[path])return new Response(assets[path],{headers:{'Content-Type':MIME[path.split('.').pop()]||'text/plain','Cache-Control':'no-store','X-Robots-Tag':'noindex'}});
-  if(!/^\/(?:js|css|img|images|assets|audio|sounds|icons|fonts)\/[a-zA-Z0-9_./%()-]+$/.test(path)||path.includes('..'))return new Response('Not found',{status:404});
+  if(path!=='/friend-games.html'&&!/^\/(?:js|css|img|images|assets|audio|sounds|icons|fonts)\/[a-zA-Z0-9_./%()-]+$/.test(path)||path.includes('..'))return new Response('Not found',{status:404});
   let upstream=await fetch(SOURCE+path,{cf:{cacheTtl:3600,cacheEverything:true}});if(!upstream.ok)return new Response('Asset not found',{status:upstream.status});
   return new Response(upstream.body,{headers:{'Content-Type':MIME[path.split('.').pop()]||upstream.headers.get('Content-Type')||'application/octet-stream','Cache-Control':'public,max-age=3600','X-Robots-Tag':'noindex'}});
 }};
