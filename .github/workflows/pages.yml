@@ -18,9 +18,15 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Verify PWA and multiplayer regressions
+        run: |
+          for test in tools/test-*.cjs; do node "$test" || exit 1; done
+      - name: Build offline game cache
+        run: node tools/build-pwa.cjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .
       - id: deployment
         uses: actions/deploy-pages@v4
+

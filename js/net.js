@@ -9,10 +9,16 @@
   'use strict';
   var S = App.Store, esc = App.esc;
   var AN = App.netLink;   // the home Wi-Fi (AndroidNet) or online (online.js), whichever this phone has chosen
-  function online() { return App.netMode() === 'online'; }
+  function online() { return App.netMode() !== 'wifi'; }
+  function direct() { return App.netMode() === 'direct'; }
   function modeHtml() {
     if (!App.netCanChoose) return '<p class="net-tip">&#x1F30D; Playing online: your friends can be anywhere, on the app or the website.</p>';
     var m = App.netMode();
+    if (App.WifiDirectNet && !window.AndroidNet) {
+      return '<div class="net-mode"><button class="seg net-mode-b' + (m === 'direct' ? ' on' : '') + '" data-m="direct">&#x1F4F6; Same Wi-Fi</button>' +
+        '<button class="seg net-mode-b' + (m === 'online' ? ' on' : '') + '" data-m="online">&#x1F30D; Online</button></div>' +
+        (m === 'direct' ? '<p class="net-tip">Both devices on the same Wi-Fi. Internet is needed to join by code; moves travel directly between devices.</p>' : '<p class="net-tip">Friends can play anywhere, including the Android app.</p>');
+    }
     return '<div class="net-mode"><button class="seg net-mode-b' + (m === 'wifi' ? ' on' : '') + '" data-m="wifi">&#x1F4F6; Same Wi-Fi</button>' +
       '<button class="seg net-mode-b' + (m === 'online' ? ' on' : '') + '" data-m="online">&#x1F30D; Online</button></div>';
   }
@@ -77,7 +83,7 @@
       }
       case 'joinfail':
         if (cur.state === 'search') {
-          cur.note = online() ? (e.why === 'self' ? 'That\'s this phone\'s own code!' : e.why === 'nocode' ? 'No game with that code. Check the letters and try again.' : 'Couldn\'t reach the internet.') : 'Couldn\'t reach that phone yet — still looking…';
+          cur.note = online() ? (e.why === 'self' ? 'That\'s this phone\'s own code!' : e.why === 'nocode' ? 'No game with that code in this mode. Check the letters and try again.' : e.why === 'direct' ? 'Direct Wi-Fi could not connect. Check your Wi-Fi and try again, or choose Online.' : 'Couldn\'t reach the internet.') : 'Couldn\'t reach that phone yet — still looking…';
           if (online() && e.why !== 'self') search(cur.note); else render();
         }
         break;
@@ -141,8 +147,8 @@
     } else if (online()) {
       h += '<div class="net-radar"><i></i><i></i><span>&#x1F30D;</span></div>' +
         (cur.state === 'link' ? '<h2>Connecting…</h2>' :
-          '<h2>Playing online</h2><p class="q-intro">Your code is</p><div class="net-bigcode">' + esc(cur.ip || '…') + '</div>' +
-          '<p class="q-intro">Send it to your friend: they open <b>' + esc(cur.title) + '</b>, choose <b>Online</b> and type it in. Or type your friend\'s code:</p>' +
+          '<h2>' + (direct() ? 'Same Wi-Fi' : 'Playing online') + '</h2><p class="q-intro">Your code is</p><div class="net-bigcode">' + esc(cur.ip || '…') + '</div>' +
+          '<p class="q-intro">Send it to your friend: they open <b>' + esc(cur.title) + '</b>, choose <b>' + (direct() ? 'Same Wi-Fi' : 'Online') + '</b> and type it in. Or type your friend\'s code:</p>' +
           '<div class="net-coderow"><input class="net-codein" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="ABC234"><button class="btn net-codego">Join</button></div>') +
         (cur.note ? '<p class="net-note">' + cur.note + '</p>' : '') +
         '<div class="btn-row"><button class="btn alt net-cancel">Cancel</button></div>';
@@ -227,7 +233,8 @@
 (function () {
   'use strict';
   var S = App.Store, esc = App.esc, AN = App.netLink, me = App.Net.me;
-  function online() { return App.netMode() === 'online'; }
+  function online() { return App.netMode() !== 'wifi'; }
+  function direct() { return App.netMode() === 'direct'; }
   var R = null;  // { el, game, title, intro, h, max, mode: idle|host|join|room|play, players:[{id,name,c}], hostId, found:{}, ip, note, conn, timers }
 
   function svc(game) { return me.name.replace(/[~\s]+/g, ' ').trim().slice(0, 20) + '~' + game + '~' + me.id; }
@@ -283,7 +290,7 @@
         // the host waits for the newcomer's hello
         return;
       case 'joinfail':
-        if (R.mode === 'join') { R.note = online() ? (e.why === 'self' ? 'That\'s your own game\'s code!' : e.why === 'nocode' ? 'No game with that code. Check the letters and try again.' : 'Couldn\'t reach the internet. Try again?') : 'Couldn\'t reach that phone. Try again?'; render(); }
+        if (R.mode === 'join') { R.note = online() ? (e.why === 'self' ? 'That\'s your own game\'s code!' : e.why === 'nocode' ? 'No game with that code in this mode. Check the letters and try again.' : e.why === 'direct' ? 'Direct Wi-Fi could not connect. Check the network or choose Online.' : 'Couldn\'t reach the internet. Try again?') : 'Couldn\'t reach that phone. Try again?'; render(); }
         return;
       case 'msg': {
         var m; try { m = JSON.parse(e.data); } catch (x) { return; }
@@ -378,17 +385,17 @@
         '<p class="ag-playing-as">Playing as <b>' + esc(App.playerNames()[0] || 'Player') + '</b></p>' +
         App.netModeHtml() +
         '<div class="btn-row"><button class="btn rm-host">&#x1F3E0; Start a game</button><button class="btn alt rm-join">&#x1F50D; Join a game</button></div>' +
-        '<p class="net-tip">One phone starts the game, the others join it. Up to ' + R.max + ' players' + (online() ? ', anywhere: on the app or the website.' : ', all on the same Wi-Fi.') + '</p>';
+        '<p class="net-tip">One phone starts the game, the others join it. Up to ' + R.max + ' players' + (online() && !direct() ? ', anywhere: on the app or the website.' : ', all on the same Wi-Fi.') + '</p>';
     } else if (R.mode === 'host') {
       var n = R.players.length;
       h += '<div class="net-radar"><i></i><i></i><span>&#x1F3E0;</span></div><h2>Your game is open!</h2>' +
-        (online() ? '<p class="q-intro">Your game code is</p><div class="net-bigcode">' + esc(R.ip || '…') + '</div><p class="q-intro">Send it to your friends: they open <b>' + esc(R.title) + '</b>' + (App.netCanChoose ? ', choose <b>Online</b>' : '') + ', tap <b>Join a game</b> and type it in.</p>'
+        (online() ? '<p class="q-intro">Your game code is</p><div class="net-bigcode">' + esc(R.ip || '…') + '</div><p class="q-intro">Send it to your friends: they open <b>' + esc(R.title) + '</b>' + (App.netCanChoose ? ', choose <b>' + (direct() ? 'Same Wi-Fi' : 'Online') + '</b>' : '') + ', tap <b>Join a game</b> and type it in.</p>'
           : '<p class="q-intro">Ask your friends to open <b>' + esc(R.title) + '</b> and tap <b>Join a game</b>.</p>') + list() +
         '<div class="btn-row"><button class="btn rm-start"' + (n < 2 ? ' disabled' : '') + '>&#x25B6; Start with ' + n + ' player' + (n > 1 ? 's' : '') + '</button>' +
         '<button class="btn alt rm-cancel">Cancel</button></div>' +
         (n < R.max ? '<p class="net-tip">Room for ' + (R.max - n) + ' more.' + (online() ? '' : ' Your game code is <b>' + esc(codeOf(R.ip) || '?') + '</b>.') + '</p>' : '<p class="net-tip">The game is full.</p>');
     } else if (R.mode === 'join' && online()) {
-      h += '<div class="big-emoji">&#x1F30D;</div><h2>Join an online game</h2>' +
+      h += '<div class="big-emoji">' + (direct() ? '&#x1F4F6;' : '&#x1F30D;') + '</div><h2>' + (direct() ? 'Join a Wi-Fi game' : 'Join an online game') + '</h2>' +
         '<p class="q-intro">Type the 6-letter code from the phone that started the game:</p>' +
         '<div class="net-coderow"><input class="net-codein" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="ABC234"><button class="btn rm-codego">Join</button></div>' +
         (R.note ? '<p class="net-note">' + R.note + '</p>' : '') +
@@ -485,5 +492,6 @@
     return raw(obj);
   };
 })();
+
 
 

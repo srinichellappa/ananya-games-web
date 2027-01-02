@@ -181,7 +181,7 @@
       code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       stop(false);
       req('GET', 'rooms/' + code + '/info').then(function (info) {
-        if (!info || !info.host) { emit({ e: 'joinfail', why: 'nocode' }); return; }
+        if (!info || !info.host || info.transport) { emit({ e: 'joinfail', why: 'nocode' }); return; }
         if (info.host === myId) { emit({ e: 'joinfail', why: 'self' }); return; }
         L = { code: code, role: 'guest', peers: {}, ids: { 1: info.host }, nextC: 2, hostId: info.host };
         L.peers[info.host] = 1;
@@ -208,14 +208,21 @@
   App.OnlineNet = Online;
 
   // ---- which way this phone plays with friends
-  var hasWifi = !!window.AndroidNet;
-  App.netMode = function () { return hasWifi ? S.get('net.mode', 'wifi') : 'online'; };
-  App.netCanChoose = hasWifi;
-  App.setNetMode = function (m) { if (!hasWifi) return; if (m !== App.netMode()) { App.netLink.close(); S.set('net.mode', m); } };
-  function cur() { return App.netMode() === 'online' ? Online : window.AndroidNet; }
+  var hasWifi = !!window.AndroidNet, hasDirect = !!App.WifiDirectNet;
+  App.netMode = function () {
+    if (hasWifi) return S.get('net.mode', 'wifi') === 'online' ? 'online' : 'wifi';
+    return hasDirect && S.get('net.mode', 'online') === 'direct' ? 'direct' : 'online';
+  };
+  App.netCanChoose = hasWifi || hasDirect;
+  App.setNetMode = function (m) {
+    if (m !== 'online' && !(m === 'wifi' && hasWifi) && !(m === 'direct' && hasDirect)) return;
+    if (m !== App.netMode()) { App.netLink.close(); S.set('net.mode', m); }
+  };
+  function cur() { var m = App.netMode(); return m === 'direct' ? App.WifiDirectNet : m === 'wifi' ? window.AndroidNet : Online; }
   var link = {};
   ['myIp', 'host', 'discover', 'stopDiscover', 'join', 'joinIp', 'send', 'sendTo', 'setMaxPeers', 'drop', 'lock', 'close', 'settle'].forEach(function (k) {
     link[k] = function () { var t = cur(); return t && t[k] ? t[k].apply(t, arguments) : undefined; };
   });
   App.netLink = link;
 })();
+

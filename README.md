@@ -1,11 +1,21 @@
 # Ananya Games (web)
 
-The web version of **Ananya Games**, so it can be played in any browser (iPhone, laptop, any phone) without installing the Android app.
+Play or install at **https://ananyagames.eyunni.family/** (GitHub Pages).
+Open in Chrome/Edge and choose Install, or use Safari Share → Add to Home Screen on iPhone/iPad.
+The installed app uses the same site and local browser profile. Once “Ready for offline play” appears,
+single-device games are cached locally. A new release activates when all old game windows close.
 
-Play it at **https://srinichellappa.github.io/ananya-games-web/**
+## Play with friends
 
-The games are copied from the Android app's `app/src/main/assets` folder (private repo `srinichellappa/ananya-games`). Every push to `main` publishes the site through GitHub Pages (`.github/workflows/pages.yml`).
+- **Online:** the existing six-character Firebase relay works across the web and Android app.
+- **Same Wi-Fi:** browsers supporting WebRTC can create/join a six-character room on the same
+  accessible network. Internet/Firebase is needed to exchange the initial connection descriptions;
+  game moves then use ordered WebRTC data channels, not Firebase. No STUN/TURN relay is configured.
+  A router that isolates clients or a browser that blocks direct connections may require Online mode.
+- The native Android app's original offline discovery is unchanged. Native Wi-Fi and browser Wi-Fi
+  modes are not interoperable; use Online for cross-app play.
 
-Games with friends work online: one player gets a 6-letter code and the others type it in, on the website or in the Android app (choose Online). Moves pass through the family Firebase Realtime Database (`js/online.js`).
-
-Third-party fonts, chess pieces, flags and photos are credited in `licenses/`.
+Each push to main publishes through GitHub Pages. The deployment generates a versioned service
+worker from every game asset. Firebase requests and all cross-origin requests are never cached.
+Existing games are copied from the private Android repo's assets. Third-party fonts, chess pieces,
+flags and photos are credited in licenses/.
