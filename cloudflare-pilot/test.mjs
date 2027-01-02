@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+const src=readFileSync(new URL('./worker.js',import.meta.url),'utf8')
+ .replace(/import .*?;\n/g,'').replace('export class GameRoom','class GameRoom').replace(/export default \{async fetch[\s\S]*$/,'globalThis.GameRoom=GameRoom;');
+const sandbox={DurableObject:class{constructor(ctx,env){this.ctx=ctx;this.env=env}},Date,JSON,Math,Number,Array,Infinity,Set,Map,console};vm.createContext(sandbox);vm.runInContext(src,sandbox);
+let row=null,alarm=0,sockets=[];
+const ctx={storage:{sql:{exec(q,v){if(q.startsWith('SELECT'))return {toArray:()=>row?[{data:row}]:[]};if(q.startsWith('INSERT'))row=v;if(q.startsWith('DELETE'))row=null;return {toArray:()=>[]};}},setAlarm:async t=>{alarm=t}},getWebSockets:()=>sockets};
+function socket(){let a={};let s={out:[],closed:false,serializeAttachment(x){a=x},deserializeAttachment(){return a},send(x){this.out.push(JSON.parse(x))},close(){this.closed=true}};sockets.push(s);return s;}
+const host=socket(),guest=socket(),intruder=socket(),game=new sandbox.GameRoom(ctx,{});
+const hid='a'.repeat(32),gid='b'.repeat(32),ht='c'.repeat(32),gt='d'.repeat(32);
+const msg=(ws,m)=>game.webSocketMessage(ws,JSON.stringify(m));
+const state=()=>JSON.parse(row);
+await msg(host,{t:'hello',id:hid,token:ht,name:'Host',create:true,dice:'dice'});
+await msg(guest,{t:'hello',id:gid,token:gt,name:'Guest'});
+assert.equal(state().players.length,2);
+await msg(intruder,{t:'hello',id:hid,token:'f'.repeat(32),name:'Intruder'});
+assert.equal(intruder.deserializeAttachment().id,undefined);assert.equal(intruder.out.at(-1).t,'error');
+await msg(guest,{t:'start'});assert.equal(state().st,null);
+await msg(host,{t:'start'});assert.equal(state().st.setup,true);
+await msg(host,{t:'action',seq:1,a:{type:'color',c:0}});
+await msg(guest,{t:'action',seq:2,a:{type:'color',c:0}});assert.equal(state().st.seq,2);
+await msg(guest,{t:'action',seq:2,a:{type:'color',c:1}});
+await msg(host,{t:'action',seq:3,a:{type:'begin'}});assert.equal(state().st.setup,undefined);
+const start=state().st.seq;
+await msg(guest,{t:'action',seq:start,a:{type:'roll'}});assert.equal(state().st.seq,start);
+await msg(host,{t:'action',seq:start,a:{type:'roll',d:999}});const s=state().st;assert.equal(s.seq,start+1);assert.ok(s.dice>=1&&s.dice<=6);
+await msg(host,{t:'action',seq:start,a:{type:'roll'}});assert.equal(state().st.seq,start+1);
+const resumed=socket();await msg(resumed,{t:'hello',id:gid,token:gt,name:'Guest'});assert.ok(guest.closed);assert.equal(resumed.out.at(-1).st.seq,s.seq);assert.equal(state().players.length,2);assert.ok(alarm>Date.now());
+console.log('PASS: room creation, joining, identity protection, host-only start, unique colours, turn validation, server-generated die, duplicate suppression, reconnect and expiry scheduling');
