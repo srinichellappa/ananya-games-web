@@ -1,4 +1,5 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+const familyCode=fs.readFileSync(require('node:path').join(__dirname,'../js/family-wifi.js'),'utf8');
 const code=fs.readFileSync(require('node:path').join(__dirname,'../js/wifi-direct.js'),'utf8');
 let db={},online=true,requests=0,ids=0;const rtc=new Map();
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -27,13 +28,20 @@ class PC{
   }
   close(){this.dc?.close();this.connectionState='closed';rtc.delete(this.id);}
 }
-function device(id){let events=[];const App={Store:{get:k=>k==='net.id'?id:''}};let ctx={App,RTCPeerConnection:PC,crypto:crypto.webcrypto,fetch:fakeFetch,AbortController,setTimeout,clearTimeout,setInterval,clearInterval,queueMicrotask,URL,Map,Set};ctx.window=ctx;ctx.__netEvent=s=>events.push(JSON.parse(s));vm.createContext(ctx);vm.runInContext(code,ctx);return {net:App.WifiDirectNet,events};}
+const family='a'.repeat(64);
+function device(id,secret=family){let events=[];const App={Store:{get:k=>k==='net.id'?id:k==='wifi.family'?secret:''}};let ctx={App,RTCPeerConnection:PC,crypto:crypto.webcrypto,fetch:fakeFetch,AbortController,setTimeout,clearTimeout,setInterval,clearInterval,queueMicrotask,URL,Map,Set,TextEncoder,TextDecoder};ctx.window=ctx;ctx.__netEvent=s=>events.push(JSON.parse(s));vm.createContext(ctx);vm.runInContext(familyCode,ctx);vm.runInContext(code,ctx);return {net:App.WifiDirectNet,events};}
 (async()=>{
-  let devices=[device('host0001'),device('guest001'),device('guest002'),device('guest003')], [host,...guests]=devices;
+  let devices=[device('host0001'),device('guest001'),device('guest002'),device('guest003'),device('stranger','b'.repeat(64))], [host,...others]=devices,guests=others.slice(0,3),stranger=others[3];
   try{
     host.net.setMaxPeers(3);host.net.host('Host~kettii-room~host0001');await until(()=>host.events.some(e=>e.e==='hosting'));
     let room=host.net.myIp();assert.match(room,/^[A-Z0-9]{6}$/);
-    for(const guest of guests)guest.net.joinIp(room);
+    stranger.net.discover('kettii-room');
+    for(const guest of guests)guest.net.discover('kettii-room');
+    await until(()=>guests.every(g=>g.events.some(e=>e.e==='found')));
+    assert(!stranger.events.some(e=>e.e==='found'));
+    assert(!JSON.stringify(db).includes('Host~kettii-room~host0001'),'Discovery names are encrypted');
+    for(const guest of guests)guest.net.join(guest.events.find(e=>e.e==='found').name);
+    stranger.net.close();
     await until(()=>host.events.filter(e=>e.e==='connected').length===3&&guests.every(g=>g.events.some(e=>e.e==='connected')));
     host.net.lock();await wait(120);online=false;let before=requests;
     assert(host.net.send(JSON.stringify({t:'state',roll:6})));
@@ -43,6 +51,6 @@ function device(id){let events=[];const App={Store:{get:k=>k==='net.id'?id:''}};
     const target=host.events.find(e=>e.e==='connected').c;
     host.net.sendTo(target,'private state');await wait(30);assert.equal(guests.filter(g=>g.events.some(e=>e.data==='private state')).length,1);
     guests[0].net.close();await until(()=>host.events.some(e=>e.e==='closed'));
-    console.log('Direct Wi-Fi: mocked signaling, 4-player connection, targeted messages, offline moves and peer disconnection passed.');
+    console.log('Direct Wi-Fi: encrypted family discovery, outsider exclusion, code-free 4-player connection, targeted messages, offline moves and peer disconnection passed.');
   } finally {online=true;devices.forEach(d=>d.net.close());}
 })().catch(e=>{console.error(e);process.exitCode=1;});

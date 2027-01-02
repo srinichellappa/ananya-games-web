@@ -1,0 +1,14 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+function run(mode){
+ let events=[],joined=[],callbacks={},el={innerHTML:'',addEventListener(k,fn){callbacks[k]=fn;},removeEventListener(){},querySelector(){return null;}};
+ const App={Store:{get:(k,d)=>k==='net.id'?'guest001':d,set(){}},esc:String,playerNames:()=>['Guest'],vibrate(){},netCanChoose:true,netMode:()=>mode,WifiDirectNet:{},FamilyWifi:{ready:()=>true,manage(){}},OnlineNet:{legacyCode:()=>'ABC234'},netLink:{close(){},host(s){events.push(s)},discover(g){events.push(g)},myIp:()=>'',setMaxPeers(){},join:n=>joined.push(n)}};
+ const c={App,setTimeout,clearTimeout};c.window=c;vm.createContext(c);vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../js/net.js'),'utf8'),c);
+ function click(cls,svc){callbacks.click({target:{closest:()=>({classList:{contains:x=>x===cls},getAttribute:()=>svc})}});}
+ return {App,el,click,events,joined};
+}
+const d=run('direct');d.App.Net.room(d.el,'ludo','Ludo','Play',{});d.click('rm-host');assert.doesNotMatch(d.el.innerHTML,/game code|net-codein/);d.click('rm-cancel');d.click('rm-join');
+assert.equal(d.events.at(-1),'ludo-room');assert.doesNotMatch(d.el.innerHTML,/net-codein/);
+d.App.Net.roomEvent({e:'found',name:'Dad~ludo-room~host0001'});assert.match(d.el.innerHTML,/Join Dad/);d.click('rm-pick','Dad~ludo-room~host0001');assert.equal(d.joined.at(-1),'Dad~ludo-room~host0001');
+d.App.Net.leaveRoom();
+d.App.Net.lobby(d.el,'seabattle','Sea Battle','Play',{});d.click('net-go');assert.doesNotMatch(d.el.innerHTML,/net-codein/);assert.equal(d.events.at(-1),'seabattle');
+const o=run('online');o.App.Net.room(o.el,'ludo','Ludo','Play',{});o.click('rm-host');o.App.Net.roomEvent({e:'hosting',ip:'0ABCDE'});assert.match(o.el.innerHTML,/0ABCDE/);assert.match(o.el.innerHTML,/ABC234/);console.log('Lobby UI: code-free host/join and pair discovery; saved online code and legacy compatibility passed.');

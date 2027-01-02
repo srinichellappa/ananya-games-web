@@ -12,7 +12,7 @@
      treated as gone. The host deletes the room when it closes it.
    Only names, colours and moves are stored, and only while a game is open.
 
-   App.netMode() is 'wifi' or 'online' (the website is always online). App.netLink is what net.js talks to. */
+   App.netMode() supports native Wi-Fi, browser direct, or online. Persistent online aliases resolve to fresh legacy-compatible rooms. App.netLink is what net.js talks to. */
 (function () {
   'use strict';
   var DB = window.__TEST_DB || 'https://ananya-games-default-rtdb.asia-southeast1.firebasedatabase.app';
@@ -22,13 +22,14 @@
   if (!myId) { myId = Math.random().toString(16).slice(2, 10); S.set('net.id', myId); }
 
   var L = null;   // { code, role: 'host'|'guest', peers: {id: c}, ids: {c: id}, nextC, hostId, es, seen, beat, check, max, locked }
-  var maxPeers = 3;
+  var maxPeers = 3, generation = 0;
 
   // Keep all relay events FIFO, including connection events before the first move.
   // Microtasks run before the next paint, without a timer per event.
   function emit(e) {
+    var v = generation;
     Promise.resolve().then(function () {
-      if (window.__netEvent) window.__netEvent(JSON.stringify(e));
+      if (v === generation && window.__netEvent) window.__netEvent(JSON.stringify(e));
     });
   }
   function url(path) { return DB + '/' + path + '.json'; }
@@ -38,7 +39,7 @@
   function req(method, path, body) {
     var simple = method === 'POST' && !jsonOnly;
     // Request priority is a hint. Older WebViews ignore it.
-    var opts = { method: method, priority: method === 'POST' ? 'high' :
+    var opts = { method: method, cache:'no-store', priority: method === 'POST' ? 'high' :
       (method === 'PATCH' || method === 'DELETE' || path.indexOf('/alive') >= 0 ? 'low' : 'auto') };
     if (body !== undefined) {
       opts.body = JSON.stringify(body);
@@ -57,6 +58,49 @@
   function fail(why) { emit({ e: 'error', msg: why || 'No internet connection' }); }
   function awake(on) { try { if (window.AndroidNet && window.AndroidNet.awake) window.AndroidNet.awake(on); } catch (x) { } }
   function newCode() { var s = ''; for (var i = 0; i < 6; i++) s += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]; return s; }
+
+  // A permanent browser code is an alias for a fresh, isolated room each time.
+  // Prefix 0 cannot collide with the legacy APK's random room alphabet.
+  // Conditional Firebase writes ensure different devices never claim the same alias.
+  function aliasCode() { return '0'+newCode().slice(0,5); }
+  function aliasRead(code) {
+    return fetch(url('rooms/'+code+'/alias'), {cache:'no-store',headers:{'X-Firebase-ETag':'true'}}).then(async r=>{
+      if(!r.ok||!r.headers.get('ETag'))throw Error('Could not read code reservation');
+      return {value:await r.json(),etag:r.headers.get('ETag')};
+    });
+  }
+  function aliasWrite(code,etag,value) {
+    return fetch(url('rooms/'+code+'/alias'),{method:'PUT',cache:'no-store',headers:{'Content-Type':'application/json','If-Match':etag},body:JSON.stringify(value)}).then(r=>{
+      if(r.status===412)return false;if(!r.ok)throw Error('Could not save code reservation');return true;
+    });
+  }
+  async function reserveAlias(s) {
+    var code=S.get('net.onlineCode','');if(!/^0[A-Z0-9]{5}$/.test(code))code=aliasCode();
+    for(var i=0;i<10&&L===s;i++){
+      var r=await aliasRead(code);if(L!==s)return;
+      if(r.value&&r.value.owner!==myId){code=aliasCode();continue;}
+      var entry={owner:myId,room:s.code,game:s.game,ts:Date.now()};
+      if(await aliasWrite(code,r.etag,entry)){
+        s.alias=code;
+        if(L!==s){closeAlias(s);return;}
+        S.set('net.onlineCode',code);return code;
+      }
+    }
+    if(L===s)throw Error('Could not reserve online code');
+  }
+  async function closeAlias(s) {
+    if(!s.alias)return;
+    try{
+      var r=await aliasRead(s.alias);
+      if(r.value&&r.value.owner===myId&&r.value.room===s.code)
+        await aliasWrite(s.alias,r.etag,{owner:myId,room:null,ts:Date.now()});
+    }catch(_){}
+  }
+  async function resolveCode(code) {
+    if(!/^0[A-Z0-9]{5}$/.test(code))return {room:code};
+    var a=await req('GET','rooms/'+code+'/alias');
+    return a&&/^[A-Z0-9]{6}$/.test(a.room||'')&&a.room[0]!=='0' ? {room:a.room,owner:a.owner} : null;
+  }
 
   function post(toId, msg) { if (L) return req('POST', 'rooms/' + L.code + '/box/' + toId, msg).catch(function () { }); }
 
@@ -142,6 +186,7 @@
   }
 
   function stop(quiet) {
+    generation++;
     if (!L) return;
     var o = L; L = null;
     if (o.es) o.es.close();
@@ -149,8 +194,9 @@
     clearInterval(o.beat); clearInterval(o.check);
     if (!quiet) {
       if (o.role === 'host') {
+        closeAlias(o);
         Object.keys(o.peers).forEach(function (id) { req('POST', 'rooms/' + o.code + '/box/' + id, { f: myId, ctl: 'bye' }).catch(function () { }); });
-        setTimeout(function () { req('DELETE', 'rooms/' + o.code).catch(function () { }); }, 4000);   // let the goodbyes arrive
+        if(o.created)setTimeout(function () { req('DELETE', 'rooms/' + o.code).catch(function () { }); }, 4000);   // let the goodbyes arrive
       } else {
         req('POST', 'rooms/' + o.code + '/box/' + o.hostId, { f: myId, ctl: 'bye' }).catch(function () { });
         req('DELETE', 'rooms/' + o.code + '/alive/' + myId).catch(function () { });
@@ -162,36 +208,60 @@
 
   var Online = {
     online: true,
-    myIp: function () { return L && L.role === 'host' ? L.code : ''; },
+    myIp: function () { return L && L.role === 'host' && L.created ? (L.alias || L.code) : ''; },
+    legacyCode: function () {return L&&L.role==='host'&&L.alias ? L.code : '';},
     host: function (svc) {
       stop(false);
       var game = String(svc).split('~')[1] || '';
-      var code = newCode();
-      L = { code: code, role: 'host', peers: {}, ids: {}, nextC: 2, hostId: myId, locked: false };
+      var s = L = { code:'',game:game,role:'host',peers:{},ids:{},nextC:2,hostId:myId,locked:false,created:false };
       awake(true);
-      req('PUT', 'rooms/' + code + '/info', { game: game, host: myId, ts: { '.sv': 'timestamp' } }).then(function () {
-        if (!L || L.code !== code) return;
-        listen(); heartbeats();
-        emit({ e: 'hosting', ip: code });
-      }).catch(function () { if (L && L.code === code) { L = null; awake(false); } fail('No internet connection'); });
+      (async()=>{
+        // Keep the actual transport session compatible with existing APKs.
+        for(var i=0;i<8;i++){
+          if(L!==s)return;
+          s.code=newCode();
+          var existing=await req('GET','rooms/'+s.code+'/info');
+          if(L!==s)return;
+          if(!existing)break;
+          if(i===7)throw Error('No free room');
+        }
+        await req('PUT','rooms/'+s.code+'/info',{game,host:myId,ts:{'.sv':'timestamp'}});
+        s.created=true;
+        if(L!==s){req('DELETE','rooms/'+s.code).catch(()=>{});return;}
+        // Native app remains on its legacy room; new browser clients use a saved alias.
+        await reserveAlias(s);
+        if(L!==s)return;
+        listen();heartbeats();
+        emit({e:'hosting',ip:s.alias,legacyCode:s.code});
+      })().catch(()=>{if(L===s){stop(false);fail('Could not open an online game. Check the internet and try again.');}});
     },
     discover: function () { }, stopDiscover: function () { },
     join: function () { },
     joinIp: function (code) {
       code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-      stop(false);
-      req('GET', 'rooms/' + code + '/info').then(function (info) {
-        if (!info || !info.host || info.transport) { emit({ e: 'joinfail', why: 'nocode' }); return; }
-        if (info.host === myId) { emit({ e: 'joinfail', why: 'self' }); return; }
-        L = { code: code, role: 'guest', peers: {}, ids: { 1: info.host }, nextC: 2, hostId: info.host };
-        L.peers[info.host] = 1;
-        awake(true);
-        listen(); heartbeats();
-        var joining = L;
-        post(info.host, { f: myId, ctl: 'join' }).then(function () {
-          if (L === joining) emit({ e: 'connected', c: 1, ip: code, incoming: false });
-        });
-      }).catch(function () { emit({ e: 'joinfail', why: 'net' }); fail('No internet connection'); });
+      stop(false);var v=generation;
+      (async()=>{
+        var resolved=await resolveCode(code);
+        if(v!==generation)return;
+        if(!resolved){emit({e:'joinfail',why:'nocode'});return;}
+        var room=resolved.room,info=await req('GET','rooms/'+room+'/info');
+        if(v!==generation)return;
+        if(!info||!info.host||info.transport||(resolved.owner&&resolved.owner!==info.host)){emit({e:'joinfail',why:'nocode'});return;}
+        if(info.host===myId){emit({e:'joinfail',why:'self'});return;}
+        // A crashed/closed host may leave an alias behind. Reject abandoned
+        // browser rooms instead of making friends wait for a ghost host.
+        if(resolved.owner){
+          var last=await req('GET','rooms/'+room+'/alive/'+info.host);
+          if(v!==generation)return;
+          var latest=typeof last==='number'?last:info.ts;
+          if(typeof latest==='number'&&Date.now()-latest>120000){emit({e:'joinfail',why:'nocode'});return;}
+        }
+        L={code:room,role:'guest',peers:{},ids:{1:info.host},nextC:2,hostId:info.host};
+        L.peers[info.host]=1;awake(true);listen();heartbeats();
+        var joining=L;
+        await post(info.host,{f:myId,ctl:'join'});
+        if(L===joining)emit({e:'connected',c:1,ip:code,incoming:false});
+      })().catch(()=>{if(v===generation){emit({e:'joinfail',why:'net'});fail('No internet connection');}});
     },
     send: function (msg) {
       if (!L) return false;

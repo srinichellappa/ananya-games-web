@@ -16,12 +16,13 @@
   status.textContent='Preparing offline play…';
   navigator.serviceWorker.register('./sw.js').then(reg=>{
     function report(){
-      if(reg.active) status.textContent='Ready for offline play';
+      if(reg.waiting) status.textContent='Update ready · close all Ananya Games windows and reopen';
+      else if(reg.active) status.textContent='Ready for offline play';
       else status.textContent='Preparing offline play…';
     }
     report();
-    navigator.serviceWorker.ready.then(()=>{status.textContent='Ready for offline play';});
-    function watch(w){if(w)w.addEventListener('statechange',()=>{if(w.state==='redundant'&&!reg.active)status.textContent='Offline setup incomplete. Reopen while connected to retry.';});}
+    navigator.serviceWorker.ready.then(report);
+    function watch(w){if(w)w.addEventListener('statechange',()=>{if(w.state==='redundant'&&!reg.active)status.textContent='Offline setup incomplete. Reopen while connected to retry.';else report();});}
     watch(reg.installing);
     reg.addEventListener('updatefound',()=>watch(reg.installing));
   }).catch(()=>{status.textContent='Offline setup unavailable; games still work online.';});

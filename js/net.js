@@ -17,12 +17,20 @@
     if (App.WifiDirectNet && !window.AndroidNet) {
       return '<div class="net-mode"><button class="seg net-mode-b' + (m === 'direct' ? ' on' : '') + '" data-m="direct">&#x1F4F6; Same Wi-Fi</button>' +
         '<button class="seg net-mode-b' + (m === 'online' ? ' on' : '') + '" data-m="online">&#x1F30D; Online</button></div>' +
-        (m === 'direct' ? '<p class="net-tip">Both devices on the same Wi-Fi. Internet is needed to join by code; moves travel directly between devices.</p>' : '<p class="net-tip">Friends can play anywhere, including the Android app.</p>');
+        (m === 'direct' ? '<p class="net-tip">Find family games automatically. Internet is needed only to connect; moves travel directly between devices.</p><button class="seg net-family">' + (App.FamilyWifi.ready() ? 'Family Wi-Fi · Invite family' : 'Set up Family Wi-Fi') + '</button>' : '<p class="net-tip">Friends can play anywhere, including the Android app.</p>');
     }
     return '<div class="net-mode"><button class="seg net-mode-b' + (m === 'wifi' ? ' on' : '') + '" data-m="wifi">&#x1F4F6; Same Wi-Fi</button>' +
       '<button class="seg net-mode-b' + (m === 'online' ? ' on' : '') + '" data-m="online">&#x1F30D; Online</button></div>';
   }
   App.netModeHtml = modeHtml;
+  App.ensureFamilyWifi = function (render) {
+    if (!direct() || App.FamilyWifi.ready()) return true;
+    App.FamilyWifi.manage(render);return false;
+  };
+  App.legacyOnlineCode = function () {
+    var code = App.OnlineNet && App.OnlineNet.legacyCode && App.OnlineNet.legacyCode();
+    return code ? '<details class="net-code"><summary>Playing with the older Android app?</summary><p>Temporary compatibility code: <b>' + esc(code) + '</b></p></details>' : '';
+  };
   var me = { id: S.get('net.id', ''), name: App.playerNames()[0] || 'Player' };
   if (!me.id) { me.id = Math.random().toString(16).slice(2, 10); S.set('net.id', me.id); }
 
@@ -47,7 +55,8 @@
         if (!f || f.game !== cur.game || f.id === me.id) return;
         cur.found[f.id] = f; render();
         if (cur.state === 'search') {
-          if (me.id < f.id) AN.join(f.svc);
+          if (direct()) { if(me.id<f.id&&!cur.joining){cur.joining=true;AN.join(f.svc);} }
+          else if (me.id < f.id) AN.join(f.svc);
           else later(function () { if (cur && cur.state === 'search' && cur.found[f.id]) AN.join(f.svc); }, 4500);
         }
         break;
@@ -83,7 +92,7 @@
       }
       case 'joinfail':
         if (cur.state === 'search') {
-          cur.note = online() ? (e.why === 'self' ? 'That\'s this phone\'s own code!' : e.why === 'nocode' ? 'No game with that code in this mode. Check the letters and try again.' : e.why === 'direct' ? 'Direct Wi-Fi could not connect. Check your Wi-Fi and try again, or choose Online.' : 'Couldn\'t reach the internet.') : 'Couldn\'t reach that phone yet — still looking…';
+          cur.note = online() ? (e.why === 'self' ? 'That\'s this phone\'s own code!' : e.why === 'nocode' ? (direct() ? 'That family game is no longer open. Looking again…' : 'No game is open with that code. Check that your friend has started the game.') : e.why === 'direct' ? 'Direct Wi-Fi could not connect. Check your Wi-Fi and try again, or choose Online.' : 'Couldn\'t reach the internet.') : 'Couldn\'t reach that phone yet — still looking…';
           if (online() && e.why !== 'self') search(cur.note); else render();
         }
         break;
@@ -101,13 +110,13 @@
 
   function search(keepNote) {
     clearTimers();
-    cur.state = 'search'; cur.found = {}; cur.peer = null;
+    cur.state = 'search'; cur.found = {}; cur.peer = null;cur.joining=false;
     if (keepNote) cur.note = keepNote;
     AN.close();
     cur.ip = AN.myIp() || '';
     if (AN.setMaxPeers) AN.setMaxPeers(1);
     AN.host(svcName(cur.game));
-    AN.discover();
+    if(direct())AN.discover(cur.game);else AN.discover();
     render();
   }
   function retry(note) { if (!cur) return; cur.note = note; search(); }
@@ -143,13 +152,13 @@
         '<p class="ag-playing-as">Playing as <b>' + esc(App.playerNames()[0] || 'Player') + '</b></p>' +
         modeHtml() +
         '<div class="btn-row"><button class="btn net-go">&#x1F50D; Find my friend</button></div>' +
-        (online() ? '<p class="net-tip">You get a code to share, or type your friend\'s code.</p>' : '<p class="net-tip">Both phones must be on the same Wi-Fi, with ' + esc(cur.title) + ' open.</p>');
-    } else if (online()) {
+        (online() && !direct() ? '<p class="net-tip">Your online host code is remembered on this device, or you can join using your friend\'s code.</p>' : '<p class="net-tip">Both phones must be on the same Wi-Fi, with ' + esc(cur.title) + ' open.</p>');
+    } else if (online() && !direct()) {
       h += '<div class="net-radar"><i></i><i></i><span>&#x1F30D;</span></div>' +
         (cur.state === 'link' ? '<h2>Connecting…</h2>' :
-          '<h2>' + (direct() ? 'Same Wi-Fi' : 'Playing online') + '</h2><p class="q-intro">Your code is</p><div class="net-bigcode">' + esc(cur.ip || '…') + '</div>' +
+          '<h2>Playing online</h2><p class="q-intro">Your saved online code is</p><div class="net-bigcode">' + esc(cur.ip || '…') + '</div>' +
           '<p class="q-intro">Send it to your friend: they open <b>' + esc(cur.title) + '</b>, choose <b>' + (direct() ? 'Same Wi-Fi' : 'Online') + '</b> and type it in. Or type your friend\'s code:</p>' +
-          '<div class="net-coderow"><input class="net-codein" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="ABC234"><button class="btn net-codego">Join</button></div>') +
+          '<div class="net-coderow"><input class="net-codein" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="ABC234"><button class="btn net-codego">Join</button></div>' + App.legacyOnlineCode()) +
         (cur.note ? '<p class="net-note">' + cur.note + '</p>' : '') +
         '<div class="btn-row"><button class="btn alt net-cancel">Cancel</button></div>';
     } else {
@@ -158,11 +167,12 @@
         (cur.state === 'link' ? '<h2>Connecting…</h2>' :
           '<h2>Looking for your friend…</h2><p class="q-intro">Ask them to open <b>' + esc(cur.title) + '</b> and tap <b>Find my friend</b> too.</p>') +
         (names.length ? '<div class="net-found">' + names.map(function (f) {
+          if(direct())return '<p>Found '+esc(f.name)+' · connecting automatically…</p>';
           return '<button class="seg net-join" data-svc="' + esc(f.svc) + '">Play with ' + esc(f.name) + '</button>'; }).join('') + '</div>' : '') +
         (cur.note ? '<p class="net-note">' + cur.note + '</p>' : '') +
-        '<details class="net-code"><summary>Can\'t find each other?</summary>' +
+        (direct()?'':'<details class="net-code"><summary>Can\'t find each other?</summary>' +
         '<p>Your game code is <b class="net-mycode">' + esc(codeOf(cur.ip) || '?') + '</b>. Or type your friend\'s code:</p>' +
-        '<div class="net-coderow"><input class="net-codein" inputmode="numeric" maxlength="15" placeholder="Code"><button class="btn net-codego">Join</button></div></details>' +
+        '<div class="net-coderow"><input class="net-codein" inputmode="numeric" maxlength="15" placeholder="Code"><button class="btn net-codego">Join</button></div></details>') +
         '<div class="btn-row"><button class="btn alt net-cancel">Cancel</button></div>';
     }
     var open = el.querySelector('details.net-code') && el.querySelector('details.net-code').open;
@@ -175,8 +185,10 @@
   function onClick(e) {
     if (!cur || cur.state === 'paired') return;
     var b = e.target.closest('button'); if (!b) return;
+    if(b.classList.contains('net-family')){App.FamilyWifi.manage(render);return;}
     if (b.classList.contains('net-mode-b')) { App.setNetMode(b.getAttribute('data-m')); cur.note = ''; render(); return; }
     if (b.classList.contains('net-go')) {
+      if(!App.ensureFamilyWifi(render))return;
       me.name = App.playerNames()[0] || 'Player'; cur.note = '';
       search();
     } else if (b.classList.contains('net-cancel')) {
@@ -261,7 +273,7 @@
     R.mode = 'join'; R.found = {}; R.note = ''; R.players = []; R.hostId = null;
     R.ip = AN.myIp() || '';
     AN.setMaxPeers(1);
-    AN.discover();
+    if(direct())AN.discover(R.game+'-room');else AN.discover();
     render();
   }
   function startGame() {
@@ -290,7 +302,7 @@
         // the host waits for the newcomer's hello
         return;
       case 'joinfail':
-        if (R.mode === 'join') { R.note = online() ? (e.why === 'self' ? 'That\'s your own game\'s code!' : e.why === 'nocode' ? 'No game with that code in this mode. Check the letters and try again.' : e.why === 'direct' ? 'Direct Wi-Fi could not connect. Check the network or choose Online.' : 'Couldn\'t reach the internet. Try again?') : 'Couldn\'t reach that phone. Try again?'; render(); }
+        if (R.mode === 'join') { if(direct())joinRooms(); R.note = online() ? (e.why === 'self' ? 'That\'s your own game\'s code!' : e.why === 'nocode' ? (direct() ? 'That family game is no longer open. Looking again…' : 'No game is open with that code. Check that your friend has started the game.') : e.why === 'direct' ? 'Direct Wi-Fi could not connect. Check the network or choose Online.' : 'Couldn\'t reach the internet. Try again?') : 'Couldn\'t reach that phone. Try again?'; render(); }
         return;
       case 'msg': {
         var m; try { m = JSON.parse(e.data); } catch (x) { return; }
@@ -389,12 +401,12 @@
     } else if (R.mode === 'host') {
       var n = R.players.length;
       h += '<div class="net-radar"><i></i><i></i><span>&#x1F3E0;</span></div><h2>Your game is open!</h2>' +
-        (online() ? '<p class="q-intro">Your game code is</p><div class="net-bigcode">' + esc(R.ip || '…') + '</div><p class="q-intro">Send it to your friends: they open <b>' + esc(R.title) + '</b>' + (App.netCanChoose ? ', choose <b>' + (direct() ? 'Same Wi-Fi' : 'Online') + '</b>' : '') + ', tap <b>Join a game</b> and type it in.</p>'
+        (online() && !direct() ? '<p class="q-intro">Your saved online code is</p><div class="net-bigcode">' + esc(R.ip || '…') + '</div><p class="q-intro">Send it to your friends: they open <b>' + esc(R.title) + '</b>' + (App.netCanChoose ? ', choose <b>' + (direct() ? 'Same Wi-Fi' : 'Online') + '</b>' : '') + ', tap <b>Join a game</b> and type it in.</p>' + App.legacyOnlineCode()
           : '<p class="q-intro">Ask your friends to open <b>' + esc(R.title) + '</b> and tap <b>Join a game</b>.</p>') + list() +
         '<div class="btn-row"><button class="btn rm-start"' + (n < 2 ? ' disabled' : '') + '>&#x25B6; Start with ' + n + ' player' + (n > 1 ? 's' : '') + '</button>' +
         '<button class="btn alt rm-cancel">Cancel</button></div>' +
         (n < R.max ? '<p class="net-tip">Room for ' + (R.max - n) + ' more.' + (online() ? '' : ' Your game code is <b>' + esc(codeOf(R.ip) || '?') + '</b>.') + '</p>' : '<p class="net-tip">The game is full.</p>');
-    } else if (R.mode === 'join' && online()) {
+    } else if (R.mode === 'join' && online() && !direct()) {
       h += '<div class="big-emoji">' + (direct() ? '&#x1F4F6;' : '&#x1F30D;') + '</div><h2>' + (direct() ? 'Join a Wi-Fi game' : 'Join an online game') + '</h2>' +
         '<p class="q-intro">Type the 6-letter code from the phone that started the game:</p>' +
         '<div class="net-coderow"><input class="net-codein" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="ABC234"><button class="btn rm-codego">Join</button></div>' +
@@ -407,8 +419,8 @@
         (rooms.length ? '<div class="net-found">' + rooms.map(function (f) {
           return '<button class="seg rm-pick" data-svc="' + esc(f.svc) + '">Join ' + esc(f.name) + '\'s game</button>'; }).join('') + '</div>' : '') +
         (R.note ? '<p class="net-note">' + R.note + '</p>' : '') +
-        '<details class="net-code"><summary>Can\'t see the game?</summary><p>Type the game code shown on the phone that started it:</p>' +
-        '<div class="net-coderow"><input class="net-codein" inputmode="numeric" maxlength="15" placeholder="Code"><button class="btn rm-codego">Join</button></div></details>' +
+        (direct()?'':'<details class="net-code"><summary>Can\'t see the game?</summary><p>Type the game code shown on the phone that started it:</p>' +
+        '<div class="net-coderow"><input class="net-codein" inputmode="numeric" maxlength="15" placeholder="Code"><button class="btn rm-codego">Join</button></div></details>') +
         '<div class="btn-row"><button class="btn alt rm-cancel">Cancel</button></div>';
     } else if (R.mode === 'room') {
       var host = R.players[0];
@@ -425,8 +437,10 @@
   function onClick(e) {
     if (!R || R.mode === 'play') return;
     var b = e.target.closest('button'); if (!b || b.disabled) return;
+    if(b.classList.contains('net-family')){App.FamilyWifi.manage(render);return;}
     if (b.classList.contains('net-mode-b')) { App.setNetMode(b.getAttribute('data-m')); R.note = ''; return render(); }
     if (b.classList.contains('rm-host') || b.classList.contains('rm-join')) {
+      if(!App.ensureFamilyWifi(render))return;
       me.name = App.playerNames()[0] || 'Player';
       return b.classList.contains('rm-host') ? hostRoom() : joinRooms();
     }

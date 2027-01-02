@@ -7,10 +7,17 @@ single-device games are cached locally. A new release activates when all old gam
 
 ## Play with friends
 
-- **Online:** the existing six-character Firebase relay works across the web and Android app.
-- **Same Wi-Fi:** browsers supporting WebRTC can create/join a six-character room on the same
-  accessible network. Internet/Firebase is needed to exchange the initial connection descriptions;
-  game moves then use ordered WebRTC data channels, not Firebase. No STUN/TURN relay is configured.
+- **Online:** each browser keeps a six-character host code. It points to a new isolated room for
+  each game, preventing old messages from leaking across games. The older Android APK can use the
+  temporary compatibility code under “Playing with the older Android app?”; browser guests can
+  also join APK-hosted rooms using the APK's code.
+- **Same Wi-Fi:** select Family Wi-Fi once, create a family and share the invitation link with each
+  participating device. Open the link or paste it into the Family Wi-Fi setup screen. Afterwards,
+  tap Start/Join or Find my friend in the same game. No per-game codes are shown or entered.
+  The private invitation stays on the device; discovery and signaling records are AES-GCM encrypted
+  using the shared invitation secret. Keep the link within the family. Internet/Firebase is needed
+  to find peers and exchange initial connection descriptions; game moves then use ordered WebRTC
+  data channels, not Firebase. No STUN/TURN relay is configured.
   A router that isolates clients or a browser that blocks direct connections may require Online mode.
 - The native Android app's original offline discovery is unchanged. Native Wi-Fi and browser Wi-Fi
   modes are not interoperable; use Online for cross-app play.
