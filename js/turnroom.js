@@ -25,7 +25,8 @@
   var esc = App.esc;
   App.TurnGame = function (cfg) {
     var me = App.Net.me, st = null, mode = null, players = [], timers = [], meIdx = 0;
-    var clockOffset=null,clockProbe=null,clockId=0,bestRtt=Infinity,animationAge=0;
+    var clockOffset=null,clockProbe=null,clockId=0,bestRtt=Infinity,animationAge=0,correctPrediction=false;
+    var preview=null;
     var topEl, netEl, playEl, pickEl, MAX = cfg.max || 4, BOTS = ['Computer', 'Robo', 'Chip', 'Beep', 'Bolt'];
     function over(s) { return s.over !== undefined ? s.over : s.winner >= 0; }
     cfg.body.innerHTML = '<div class="tg-top"></div><div class="tg-net"></div><div class="tg-pick" style="display:none"></div><div class="tg-play" style="display:none"></div>';
@@ -36,7 +37,7 @@
     function isHost() { return mode === 'solo' || App.Net.isHost(); }
     // Sync the visual start time, not the dice result. Use an RTT midpoint
     // to estimate host clock offset (phones may have different wall clocks).
-    function resetClock(){clockOffset=null;clockProbe=null;bestRtt=Infinity;animationAge=0;}
+    function resetClock(){clockOffset=null;clockProbe=null;bestRtt=Infinity;animationAge=0;correctPrediction=false;}
     function mono(){return typeof performance!=='undefined'?performance.now():Date.now();}
     function probeClock(){
       if(!cfg.syncAnimation||mode!=='room'||isHost())return;
@@ -51,13 +52,46 @@
       }
       clockProbe=null;
     }
-    function stateMessage(){
-      var m={t:'tg-st',st:st};if(cfg.syncAnimation)m.sentAt=Date.now();return m;
+    function prepareRoll(){if(mode==='room'&&cfg.prepareRoll&&!st.setup)cfg.prepareRoll(st);}
+    function stateMessage(toId){
+      // The host commits one random outcome for the active guest. Only that
+      // guest receives it; everyone else gets the public board state.
+      var board=st;
+      if(cfg.prepareRoll&&st.nextRoll&&st.ps[st.turn].id!==toId){board=Object.assign({},st);delete board.nextRoll;}
+      var m={t:'tg-st',st:board};if(cfg.syncAnimation)m.sentAt=Date.now();return m;
     }
-    function sendState(){App.Net.send(stateMessage());}
+    function sendState(){
+      if(cfg.prepareRoll&&st.nextRoll&&App.Net.players){
+        App.Net.players().forEach(p=>{if(p.id!==me.id)App.Net.sendTo(p.id,stateMessage(p.id));});
+      }else App.Net.send(stateMessage());
+    }
+    function clearPreview(){if(preview){clearTimeout(preview.timer);preview=null;}}
+    function samePrediction(a,b){
+      var aa=Object.assign({},a),bb=Object.assign({},b);delete aa.nextRoll;delete bb.nextRoll;
+      return JSON.stringify(aa)===JSON.stringify(bb);
+    }
+    function showPreview(action){
+      if(!cfg.previewRoll)return false;
+      var result=cfg.previewRoll(st,meIdx,action);if(!result)return false;
+      result.seq=st.seq+1;
+      var packet={t:'tg-act',a:action,seq:st.seq},p=preview={state:result,baseSeq:st.seq,timer:null,tries:0};
+      function failed(){if(preview!==p)return;clearPreview();correctPrediction=true;render();cfg.tag.textContent='Slow connection · retry';}
+      function transmit(){
+        if(preview!==p)return;
+        if(App.Net.send(packet)===false){failed();return;}
+        p.tries++;p.timer=setTimeout(()=>{
+          if(preview!==p)return;
+          // Same sequence/action: the host rejects duplicate rolls and replies
+          // with its current confirmed state, so retry cannot roll twice.
+          if(p.tries<3)transmit();else failed();
+        },2500);
+      }
+      transmit();if(preview===p)render();return true;
+    }
     // Guest feedback only. The host remains the sole source of dice values.
     var pending = null;
     function clearRoll() {
+      clearPreview();
       if (!pending) return;
       clearTimeout(pending.timer);
       pending.button.disabled = false;
@@ -71,7 +105,7 @@
       pending = { button: button, box: box, label: button.innerHTML, face: box.innerHTML };
       button.disabled = true;
       button.textContent = 'Rolling…';
-      if (!box.firstChild) box.innerHTML = App.diceHtml(0, true);
+      if (cfg.previewRoll||!box.firstChild) box.innerHTML = App.diceHtml(0, true);
       box.firstChild.classList.add('spin');
       pending.timer = setTimeout(function () {
         clearRoll();
@@ -137,7 +171,7 @@
     }
     function sendSetup() { st.seq++; sendState(); render(); }
     function play() {
-      st = cfg.init(players); st.opts = opts(); st.seq = 1;
+      st = cfg.init(players); st.opts = opts(); st.seq = 1;prepareRoll();
       if (mode === 'room') sendState();
       show(); next();
     }
@@ -172,15 +206,16 @@
     function render() {
       if (!st) return;
       if (st.setup) return renderPick();
-      cfg.draw(st, meIdx, { host: isHost(), solo: mode === 'solo', animationAgeMs: animationAge });animationAge=0;
-      cfg.tag.textContent = over(st) ? 'Game over' : (st.ps[st.turn].id === me.id ? (me.name && me.name !== 'Player' ? me.name + ' · Your turn' : 'Your turn') : st.ps[st.turn].name + '\'s turn');
+      var view=preview?preview.state:st;
+      cfg.draw(view, meIdx, { host: isHost(), solo: mode === 'solo', animationAgeMs: animationAge, predictionPending:!!preview, correctPrediction });animationAge=0;correctPrediction=false;
+      cfg.tag.textContent = preview?'Roll sent · syncing…':over(st) ? 'Game over' : (st.ps[st.turn].id === me.id ? (me.name && me.name !== 'Player' ? me.name + ' · Your turn' : 'Your turn') : st.ps[st.turn].name + '\'s turn');
     }
     // the host applies an action and tells everyone
     function apply(pi, a) {
       if (!st || st.setup || over(st) && a.type !== 'again') return;
       if (a.type === 'again') { var o = st.opts; st = cfg.init(players, st); st.opts = o || opts(); st.seq = 0; }
       else st = cfg.act(st, pi, a);
-      st.seq = (st.seq || 0) + 1;
+      st.seq = (st.seq || 0) + 1;prepareRoll();
       if (mode === 'room') sendState();
       render();
       next();
@@ -201,13 +236,14 @@
         if (a.type !== 'again' && st.ps[st.turn].id !== me.id) return;
         if (isHost()) apply(a.type === 'again' ? st.turn : meIdx, a);
         else {
-          if (pending) return;
+          if (pending||preview) return;
+          if(a.type==='roll'&&showPreview(a))return;
           if (a.type === 'roll') waitRoll();
           App.Net.send({ t: 'tg-act', a: a, seq: st.seq });
         }
       },
       leave: function () { App.Net.leaveRoom(); home(); },
-      rolling: function () { return !!pending; }, isHost: isHost
+      rolling: function () { return !!(pending||preview); }, isHost: isHost
     };
 
     function solo(n) {
@@ -226,7 +262,10 @@
       if(m.t==='tg-clock'&&!App.Net.isHost()&&cfg.syncAnimation){takeClock(m);return;}
       if (m.t === 'tg-st' && !App.Net.isHost()) {
         if (!st || m.st.seq >= st.seq || m.st.seq === 1) {
+          // An old snapshot while our roll is in flight is not a rejection.
+          if(preview&&m.st.seq===preview.baseSeq)return;
           var starting=st&&st.setup&&!m.st.setup;
+          if(preview&&m.st.seq===preview.state.seq&&!samePrediction(preview.state,m.st))correctPrediction=true;
           clearRoll();st=m.st;
           // Recalibrate after setup to get another sample before the first roll.
           if(starting)probeClock();
@@ -234,13 +273,13 @@
           show();
         }return;
       }
-      if (m.t === 'tg-act' && App.Net.isHost() && st) {
+      if (m.t === 'tg-act' && App.Net.isHost() && st && m.a && typeof m.a==='object') {
         var pi = -1; st.ps.forEach(function (p, i) { if (p.id === fromId) pi = i; });
         if (pi < 0) return;
         if (st.setup) { if (m.a.type === 'color') choose(fromId, m.a.c); return; }
         if (m.a.type === 'end') return;
         if (m.a.type === 'roll' && m.seq != null && m.seq !== st.seq) {
-          App.Net.sendTo(fromId,stateMessage());
+          App.Net.sendTo(fromId,stateMessage(fromId));
           return;
         }
         if (m.a.type === 'again' || pi === st.turn) apply(pi, m.a);
@@ -252,7 +291,7 @@
         if (App.Net.isHost()) { players = st.ps = st.ps.filter(function (x) { return x.id !== p.id; }); st.seq++; sendState(); show(); }
         return;
       }
-      if (App.Net.isHost()) { st = cfg.act(st, -1, { type: 'gone', id: p.id }); st.seq++; sendState(); render(); next(); }
+      if (App.Net.isHost()) { st = cfg.act(st, -1, { type: 'gone', id: p.id }); st.seq++; prepareRoll();sendState(); render(); next(); }
       var b = document.createElement('div'); b.className = 'dq-banner'; b.textContent = p.name + ' left the game.';
       playEl.insertBefore(b, playEl.firstChild);
     }

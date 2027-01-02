@@ -6,7 +6,7 @@ The installed app uses the same site and local browser profile. Once “Ready fo
 single-device games are cached locally. The home screen displays its actual build number and
 content fingerprint. Tap **Check for updates** while online; after a new static cache finishes
 downloading, tap **Apply update** to restart. If another game window is open, close it first.
-The updater does not clear local progress, nicknames, online codes or family pairing.
+Updates verify a per-file SHA-256 manifest and reuse unchanged cached assets, downloading only new or changed files. An incomplete update leaves the previous offline-ready release intact. The updater does not clear local progress, nicknames, online codes or family pairing.
 
 ## Play with friends
 
@@ -25,8 +25,11 @@ The updater does not clear local progress, nicknames, online codes or family pai
   encrypted Firebase relay; the lobby identifies this fallback and internet must remain enabled.
   No per-game code is needed for either transport. Mixed direct/relay players can share a game.
   Relay moves are pushed on a live Firebase stream, with ordered, encrypted snapshots as a
-  fallback when a phone loses the stream. Snakes & Ladders caches its static board and estimates
-  the host clock to catch up a delayed animation without changing the host-authoritative result.
+  fallback when a phone loses the stream. WebRTC begins immediately and has a short 3.5-second
+  connection budget; if that host’s direct path recently failed, use the relay without waiting.
+  Snakes & Ladders caches its static board and estimates the host clock to catch up delayed
+  animations. The host preselects the next random dice result and shares it only with the active
+  guest, whose local roll can animate immediately while the host confirms the same move.
 - The native Android app's original offline discovery is unchanged. Native Wi-Fi and browser Wi-Fi
   modes are not interoperable; use Online for cross-app play.
 

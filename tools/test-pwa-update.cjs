@@ -19,7 +19,7 @@ const pause=()=>new Promise(r=>setImmediate(r));
   navigator.onLine=false;button.emit('click');await pause();assert.match(status.textContent,/Connect to the internet/);assert.equal(reloads,0);navigator.onLine=true;
   const worker=target({state:'installing',postMessage:m=>posted.push(m.type)});
   updater=async()=>{reg.installing=worker;reg.emit('updatefound');};
-  button.emit('click');await pause();assert.match(status.textContent,/Downloading update/);assert.equal(button.disabled,true);
+  button.emit('click');await pause();assert.match(status.textContent,/Downloading update/);assert.equal(button.disabled,true);sw.emit('message',{data:{type:'AG_CACHE_PROGRESS',done:90,total:100,reused:88,downloaded:2}});assert.match(status.textContent,/90\/100 files · 2 downloaded/);
   reg.installing=null;reg.waiting=worker;worker.state='installed';worker.emit('statechange');assert.equal(button.textContent,'Apply update');assert.equal(reloads,0);
   button.emit('click');assert.deepEqual(posted,['AG_APPLY_UPDATE']);assert.equal(reloads,0);
   sw.emit('message',{data:{type:'AG_UPDATE_BLOCKED'}});assert.match(status.textContent,/Close other/);assert.equal(button.disabled,false);

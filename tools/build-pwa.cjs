@@ -25,6 +25,6 @@ hash.update(template);
 const version=hash.digest('hex').slice(0,20);
 const release='v'+run+' · '+version.slice(0,8);
 fs.writeFileSync(indexPath,source.replace(placeholder,'<meta name="ananya-version" content="'+release+'">'));
-const encoded=files.map(f=>f.split('/').map(encodeURIComponent).join('/'));
-fs.writeFileSync(path.join(root,'sw.js'),template.replace('__PWA_VERSION__',version).replace('__PWA_PATHS__',JSON.stringify(encoded)));
+const assets=Object.fromEntries(files.map(f=>[f.split('/').map(encodeURIComponent).join('/'),crypto.createHash('sha256').update(fs.readFileSync(path.join(root,f))).digest('hex')]));
+fs.writeFileSync(path.join(root,'sw.js'),template.replace('__PWA_VERSION__',version).replace('__PWA_ASSETS__',JSON.stringify(assets))); 
 console.log('Offline build: '+files.length+' files, version '+release);

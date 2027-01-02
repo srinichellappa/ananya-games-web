@@ -44,6 +44,9 @@
   }
   function endApply(message){clearTimeout(timer);applying=false;report(message);}
   navigator.serviceWorker.addEventListener('message',event=>{
+    if(event.data?.type==='AG_CACHE_PROGRESS'&&reg?.installing&&!applying){
+      var p=event.data;if(Number.isFinite(p.done)&&Number.isFinite(p.total))report((reg.active?'Preparing update':'Preparing offline play')+' · '+p.done+'/'+p.total+' files · '+p.downloaded+' downloaded');return;
+    }
     if(!applying)return;
     if(event.data?.type==='AG_UPDATE_BLOCKED')endApply('Close other Ananya Games tabs or windows, then tap Apply update again.');
     else if(event.data?.type==='AG_UPDATE_FAILED')endApply('Update could not be applied. Try again.');

@@ -80,14 +80,14 @@ function device(id,secret=family,RTC=PC,timer=setTimeout,useStream=true){let eve
   class SilentPC extends PC {
     async setRemoteDescription(d){if(d.type==='answer')return;await super.setRemoteDescription(d);}
   }
-  const relayHost=device('relay001'),blocked=device('block001',family,BlockedPC),silent=device('silent01',family,SilentPC,(fn,ms)=>setTimeout(fn,ms===12000?1800:ms),false);
+  let directDeadline=null;const relayHost=device('relay001'),blocked=device('block001',family,BlockedPC),silent=device('silent01',family,SilentPC,(fn,ms)=>{if(ms===3500)directDeadline=ms;return setTimeout(fn,ms===3500?1800:ms);},false);
   try{
     relayHost.net.setMaxPeers(2);relayHost.net.host('Host~ludo-room~relay001');await until(()=>relayHost.events.some(e=>e.e==='hosting'));
     blocked.net.discover('ludo-room');silent.net.discover('ludo-room');
     await until(()=>[blocked,silent].every(g=>g.events.some(e=>e.e==='found')));
     for(const g of [blocked,silent])assert.equal(g.net.join(g.events.find(e=>e.e==='found').name),true);
     await until(()=>relayHost.events.filter(e=>e.e==='connected').length===2&&[blocked,silent].every(g=>g.events.some(e=>e.e==='connected')),10000);
-    assert(relayHost.events.filter(e=>e.e==='connected').every(e=>e.transport==='relay'));
+    assert.equal(directDeadline,3500,'stalled ICE should switch after 3.5 seconds');assert(relayHost.events.filter(e=>e.e==='connected').every(e=>e.transport==='relay'));
     for(const g of [blocked,silent]){assert(g.events.some(e=>e.e==='progress'));assert.equal(g.events.filter(e=>e.e==='connected').length,1);assert.equal(g.events.find(e=>e.e==='connected').transport,'relay');}
     relayHost.net.lock();
     assert(relayHost.net.send('private-move-1'));assert(relayHost.net.send('private-move-2'));assert(relayHost.net.send('private-move-3'));
@@ -100,6 +100,15 @@ function device(id,secret=family,RTC=PC,timer=setTimeout,useStream=true){let eve
     relayHost.net.close();await until(()=>silent.events.some(e=>e.e==='closed'));
     console.log('Family relay: failed and stalled direct ICE both fall back without a code; ordered and encrypted moves, one connection per guest, and graceful close passed.');
   }finally{relayHost.net.close();blocked.net.close();silent.net.close();}
+  // A subsequent game with the same host should go straight to the working
+  // relay, not spend another ICE timeout on a recently failed direct path.
+  try{
+    relayHost.events.length=blocked.events.length=0;relayHost.net.setMaxPeers(1);relayHost.net.host('Host~ludo-room~relay001');await until(()=>relayHost.events.some(e=>e.e==='hosting'));
+    blocked.net.discover('ludo-room');await until(()=>blocked.events.some(e=>e.e==='found'));
+    const beforeRtc=ids;blocked.net.join(blocked.events.find(e=>e.e==='found').name);
+    await until(()=>blocked.events.some(e=>e.e==='connected')&&relayHost.events.some(e=>e.e==='connected'));assert.equal(ids,beforeRtc,'recently blocked direct route must not create another WebRTC connection');
+    console.log('Family join: bounded first ICE attempt, subsequent join uses the working relay immediately.');
+  }finally{blocked.net.close();relayHost.net.close();}
   // User-facing end to end: find a family game, tap its Join button, exchange
   // the actual lobby hello/roster, start, and send a game move over the relay.
   function lobby(id,name,RTC){

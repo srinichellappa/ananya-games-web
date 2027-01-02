@@ -33,6 +33,35 @@
     st.over = true;
     if (left.length) { st.done.push(left[0]); if (st.winner < 0) st.winner = left[0]; }
   }
+  function prepared(st){
+    var r=st.nextRoll;if(!r||r.seq!==st.seq)return null;
+    if(isKattai(st))return Array.isArray(r.k)&&r.k.length===2&&r.k.every(k=>Number.isInteger(k)&&k>=0&&k<=3)&&r.d===(r.k[0]+r.k[1]||12)?r:null;
+    return Number.isInteger(r.d)&&r.d>=1&&r.d<=6?r:null;
+  }
+  function applyAction(st,pi,a){
+      st = JSON.parse(JSON.stringify(st));
+      if (a.type === 'gone') {
+        st.ps.forEach(function (p) { if (p.id === a.id) p.gone = true; });
+        if (!st.over) settle(st);
+        if (!st.over && st.ps[st.turn].gone) st.turn = nextTurn(st, st.turn);
+        return st;
+      }
+      if (a.type === 'end') { if (st.done.length) st.over = true; return st; }
+      if (a.type !== 'roll' || pi !== st.turn || st.over) return st;
+      var d, p = st.ps[pi], from = p.pos;
+      var roll=prepared(st);delete st.nextRoll;
+      if (isKattai(st)) { var kt=roll||kattai();d=kt.d;st.k=kt.k; } else d=roll?roll.d:1+Math.floor(Math.random()*6);
+      var mid = from + d, to = mid;
+      if (mid > 100) { mid = from; to = from; }
+      else if (JUMPS[mid]) to = JUMPS[mid];
+      p.pos = to; st.dice = d;
+      st.last = { p: pi, from: from, mid: mid, to: to, d: d, kind: to > mid ? 'ladder' : to < mid ? 'snake' : (mid === from && d ? 'stay' : '') };
+      if (to === 100) {
+        st.done.push(pi); if (st.winner < 0) st.winner = pi;
+        settle(st); if (!st.over) st.turn = nextTurn(st, pi);
+      } else if (!again(st, d)) st.turn = nextTurn(st, pi);
+      return st;
+  }
   var PLACE = ['1st', '2nd', '3rd', '4th'], MEDAL = ['&#x1F947;', '&#x1F948;', '&#x1F949;', '&#x1F40C;'];
   var game = App.TurnGame({
     id: 'snakes', title: 'Snakes & Ladders', body: document.getElementById('sl-body'), tag: document.getElementById('sl-tag'), tagText: 'Roll the dice',
@@ -44,29 +73,13 @@
     init: function (players) {
       return { ps: players.map(function (p) { return { id: p.id, name: p.name, bot: !!p.bot, c: p.color, pos: 0, gone: false }; }), turn: 0, dice: 0, last: null, winner: -1, done: [], over: false };
     },
-    act: function (st, pi, a) {
-      st = JSON.parse(JSON.stringify(st));
-      if (a.type === 'gone') {
-        st.ps.forEach(function (p) { if (p.id === a.id) p.gone = true; });
-        if (!st.over) settle(st);
-        if (!st.over && st.ps[st.turn].gone) st.turn = nextTurn(st, st.turn);
-        return st;
-      }
-      if (a.type === 'end') { if (st.done.length) st.over = true; return st; }
-      if (a.type !== 'roll' || pi !== st.turn || st.over) return st;
-      var d, p = st.ps[pi], from = p.pos;
-      if (isKattai(st)) { var kt = kattai(); d = kt.d; st.k = kt.k; } else d = 1 + Math.floor(Math.random() * 6);
-      var mid = from + d, to = mid;
-      if (mid > 100) { mid = from; to = from; }
-      else if (JUMPS[mid]) to = JUMPS[mid];
-      p.pos = to; st.dice = d;
-      st.last = { p: pi, from: from, mid: mid, to: to, d: d, kind: to > mid ? 'ladder' : to < mid ? 'snake' : (mid === from && d ? 'stay' : '') };
-      if (to === 100) {
-        st.done.push(pi); if (st.winner < 0) st.winner = pi;
-        settle(st); if (!st.over) st.turn = nextTurn(st, pi);
-      } else if (!again(st, d)) st.turn = nextTurn(st, pi);
-      return st;
+    prepareRoll:function(st){
+      delete st.nextRoll;if(st.over)return;
+      var result=isKattai(st)?kattai():{d:1+Math.floor(Math.random()*6)};
+      st.nextRoll=Object.assign({seq:st.seq},result);
     },
+    previewRoll:function(st,pi,a){return a.type==='roll'&&pi===st.turn&&!st.over&&prepared(st)?applyAction(st,pi,a):null;},
+    act:applyAction,
     bot: function () { return { type: 'roll' }; },
     // the computer waits until the last puffin has finished moving and sliding
     botMs: function (st) { var L = st.last; return 850 + (L ? 170 * Math.max(0, L.mid - L.from) + (L.to !== L.mid ? 700 : 0) : 0); },
@@ -98,7 +111,7 @@
   function draw(st, me, f) {
     cur = st; meI = me; flags = f;
     if (!shown) shown = st.ps.map(function (p) { return p.pos; });
-    if (st.seq < lastSeq || st.ps.length !== shown.length) {anim=null;shown=st.ps.map(function(p){return p.pos;});}
+    if (f.correctPrediction || st.seq < lastSeq || st.ps.length !== shown.length) {anim=null;shown=st.ps.map(function(p){return p.pos;});}
     // animate the move that just happened: step square by square, then slide along the ladder or snake
     if (st.last && st.seq !== lastSeq && shown[st.last.p] !== st.last.to) {
       // The latest authoritative state always corrects all other puffins, even
@@ -123,6 +136,7 @@
     if (spin) msg = '<b>Let go to throw!</b>';
     else if (st.over && !anim) msg = 'Game over!';
     else if (anim) msg = esc(st.ps[anim.p].name) + (isKattai(st) ? ' threw ' : ' rolled ') + st.dice + '&hellip;';
+    else if(flags.predictionPending)msg='Roll sent · waiting for confirmation…';
     else {
       if (L && L.to === 100) msg = '&#x1F389; ' + esc(st.ps[L.p].name) + ' finished ' + PLACE[st.done.indexOf(L.p)] + '! ';
       else if (L) msg = (L.kind === 'ladder' ? '&#x1FA9C; ' + esc(st.ps[L.p].name) + ' climbed a ladder! ' : L.kind === 'snake' ? '&#x1F40D; ' + esc(st.ps[L.p].name) + ' slid down a snake! ' : L.kind === 'stay' ? 'Too many — ' + esc(st.ps[L.p].name) + ' stays put. ' : '') +
@@ -148,7 +162,7 @@
   // Hold the Roll button (or the dice) and the dice spins; let go and it lands on a random number.
   // A quick tap spins it for half a second.
   var spin = null;
-  function canRoll() { return !!cur && cur.turn === meI && !cur.over && !anim; }
+  function canRoll() { return !!cur && cur.turn === meI && !cur.over && !anim && !api.rolling(); }
   function stopSpin() { if (spin) { clearInterval(spin.tick); clearTimeout(spin.end); spin = null; } }
   function startSpin() {
     if (spin || api.rolling() || !canRoll()) return;

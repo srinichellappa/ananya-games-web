@@ -7,7 +7,8 @@
   if (window.AndroidNet || !window.RTCPeerConnection || !App.FamilyWifi) return;
   var DB = window.__TEST_DB || 'https://ananya-games-default-rtdb.asia-southeast1.firebasedatabase.app';
   var CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', KIND = 'direct-v2';
-  var READY = '__ag_direct_ready__', DIRECT_WAIT = 12000, RELAY_WAIT = 20000;
+  var READY = '__ag_direct_ready__', DIRECT_WAIT = 3500, RELAY_WAIT = 20000;
+  var recentDirectFailures=new Map();
   var S = App.Store, L = null, max = 3;
   function random(n, chars) { return Array.from(crypto.getRandomValues(new Uint8Array(n)), b => chars[b % chars.length]).join(''); }
   function id() { return S.get('net.id', ''); }
@@ -67,6 +68,7 @@
   function opened(s,p){
     if(!valid(s,p)||p.open)return;
     clearTimeout(p.timeout);clearTimeout(p.directTimer);p.open=true;
+    if(s.role==='guest'&&p.transport==='direct'&&s.hostId)recentDirectFailures.delete(s.hostId);
     if(s.role==='guest'){clearInterval(s.poll);request('DELETE',signalPath(s,p)).catch(()=>{});}
     emit(s,{e:'connected',c:p.c,ip:s.code,incoming:s.role==='host',transport:p.transport});
   }
@@ -181,6 +183,7 @@
   }
   function switchToRelay(s,p){
     if(!valid(s,p)||p.open||p.transport!=='direct')return;
+    if(p.attemptedDirect&&s.hostId)recentDirectFailures.set(s.hostId,Date.now()+600000);
     p.transport='switching';clearTimeout(p.directTimer);clearTimeout(p.disconnected);closeRtc(p);
     clearTimeout(p.timeout);p.timeout=setTimeout(()=>forget(s,p,'lost',true),RELAY_WAIT);
     emit(s,{e:'progress',msg:'Direct Wi-Fi is unavailable. Connecting through the private family internet relay…'});
@@ -195,7 +198,7 @@
     return new Promise(resolve => {
       var done = () => { clearTimeout(timer); pc.removeEventListener('icegatheringstatechange', changed); resolve(); };
       var changed = () => { if (pc.iceGatheringState === 'complete') done(); };
-      var timer = setTimeout(done, 4000);
+      var timer = setTimeout(done, 1200);
       pc.addEventListener('icegatheringstatechange',changed); changed();
     });
   }
@@ -270,7 +273,7 @@
         }
       }catch(_){}finally{busy=false;}
     }
-    s.poll=setInterval(poll,600);poll();
+    s.poll=setInterval(poll,300);poll();
   }
   async function guest(s,code){
     var p;
@@ -280,15 +283,19 @@
       if(L!==s)return;
       if(!info||info.transport!==KIND||info.group!==s.family.hash||info.ts<Date.now()-7200000)return emit(s,{e:'joinfail',why:'nocode'});
       if(info.host===id())return emit(s,{e:'joinfail',why:'self'});
-      s.game=info.game;
+      s.game=info.game;s.hostId=info.host;
       p=peer(s,random(16,'abcdefghijklmnopqrstuvwxyz0123456789'),1,info.relay===true);
+      // WebRTC is the direct route, not a second attempt after Wi-Fi Direct.
+      // If this host's direct route just failed, use the relay immediately.
+      if(p.supportsRelay&&(recentDirectFailures.get(s.hostId)||0)>Date.now()){switchToRelay(s,p);return;}
+      recentDirectFailures.delete(s.hostId);p.attemptedDirect=true;
+      if(p.supportsRelay)p.directTimer=setTimeout(()=>switchToRelay(s,p),DIRECT_WAIT);
       var pc=initRtc(s,p);bind(s,p,pc.createDataChannel('ananya-games',{ordered:true}));
       await pc.setLocalDescription(await pc.createOffer());await gather(pc);
       if(!valid(s,p)||p.transport!=='direct')return;
       // Write only the offer child; never overwrite an in-flight fallback.
       await request('PUT',signalPath(s,p)+'/offer',await s.family.seal({offer:pc.localDescription.toJSON(),game:s.game,relay:p.supportsRelay},s.code+'/'+p.key+'/offer'));
       if(!valid(s,p)||p.transport!=='direct')return;
-      if(p.supportsRelay)p.directTimer=setTimeout(()=>switchToRelay(s,p),DIRECT_WAIT);
       guestPoll(s,p);
     }catch(_){
       if(L===s){if(p&&valid(s,p)){if(p.supportsRelay)switchToRelay(s,p);else forget(s,p,'lost',true);}else emit(s,{e:'joinfail',why:'direct'});}
@@ -326,7 +333,7 @@
       if (L!==s) {request('DELETE',s.code).catch(()=>{});return;}
       emit(s,{e:'hosting',ip:s.code});
       advertise(s);s.adTimer=setInterval(()=>advertise(s),10000);
-      s.poll=setInterval(()=>hostPoll(s),800);hostPoll(s);
+      s.poll=setInterval(()=>hostPoll(s),350);hostPoll(s);
     } catch (_) { if(L===s)emit(s,{e:'error',msg:'Could not open the family Wi-Fi game. Check internet or choose Online.'}); }
   }
   async function advertise(s){
