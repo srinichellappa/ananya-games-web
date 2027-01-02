@@ -83,16 +83,28 @@ export class GameRoom extends DurableObject {
       const scope= m.scope==='public'||/^[a-f0-9]{64}$/.test(m.scope||'')?m.scope:'public';
       const game=typeof m.game==='string'&&/^[a-z0-9-]{1,30}$/.test(m.game)?m.game:'snakes';
       const name=String(m.name||'Player').trim().slice(0,20)||'Player';
-      if(!r){if(!m.create)return this.fail(ws,'Game not found or expired');r={key:a.roomKey,scope,game,max:game==='snakes'?4:Math.min(6,Math.max(2,Number(m.max)||2)),pair:!!m.pair,host:m.id,players:[],opts:{dice:m.dice==='kattai'?'kattai':'dice'},st:null,expires:Date.now()+TTL};}
+      if(!r){if(!m.create)return this.fail(ws,'Game not found or expired');r={key:a.roomKey,scope,game,max:game==='snakes'?4:game==='duelparty'?6:Math.min(6,Math.max(2,Math.floor(Number(m.max)||2))),pair:!!m.pair,host:m.id,players:[],opts:{dice:m.dice==='kattai'?'kattai':'dice'},st:null,expires:Date.now()+TTL};}
       if((r.game||'snakes')!==game||r.scope&&r.scope!==scope)return this.fail(ws,'Game not found or expired');
       p=r.players.find(q=>q.id===m.id);
       if(p&&p.token!==m.token)return this.fail(ws,'Invalid session');
       if(!p){if(!m.create&&!this.ctx.getWebSockets().some(s=>s.deserializeAttachment()?.id===r.host))return this.fail(ws,'Host disconnected');if(r.st||r.started||r.players.length>=(r.max||4))return this.fail(ws,'Game already started or full');p={id:m.id,name,token:m.token};r.players.push(p);}
       for(const other of this.ctx.getWebSockets()){if(other!==ws&&other.deserializeAttachment()?.id===p.id)other.close(4001,'Reconnected');}
-      ws.serializeAttachment({id:p.id,roomKey:a.roomKey});if(r.pair&&r.players.length===2)r.started=true;await this.save(r);this.broadcast(this.read()||r);if(!r.st)await this.advertise(this.read()||r);return;
+      ws.serializeAttachment({id:p.id,roomKey:a.roomKey});if(r.pair&&r.players.length===2)r.started=true;await this.save(r);this.send(ws,{t:'chat-history',entries:r.chat||[]});this.broadcast(this.read()||r);if(!r.st)await this.advertise(this.read()||r);return;
     }
     if(!r||!a.id||(p=r.players.find(q=>q.id===a.id))==null)return this.fail(ws,'Join a game first');
     const host=a.id===r.host;
+    if(m.t==='chat'){
+      const body=typeof m.text==='string'?m.text.trim().slice(0,240):'';
+      if(!body)return;
+      const stamp=Date.now();
+      if(stamp-(p.chatAt||0)<500){this.send(ws,{t:'chat-error',message:'Please wait a moment before sending again.'});return;}
+      p.chatAt=stamp;
+      const entry={id:(r.chatSeq||0)+1,from:p.id,name:p.name,text:body};
+      r.chatSeq=entry.id;r.chat=(r.chat||[]).concat(entry).slice(-60);
+      await this.save(r);
+      for(const other of this.ctx.getWebSockets()){const id=other.deserializeAttachment()?.id;if(id&&r.players.some(q=>q.id===id))this.send(other,{t:'chat',entry});}
+      return;
+    }
     if(r.game&&r.game!=='snakes'){
       if(m.t==='leave'){await this.depart(r,a.id,ws);return;}
       if(m.t==='start'){
@@ -111,6 +123,7 @@ export class GameRoom extends DurableObject {
     if(m.t==='leave'){
       if(!r.st){r.players=r.players.filter(q=>q.id!==a.id);if(host&&r.players.length)r.host=r.players[0].id;}
       else if(!r.st.over){if(r.st.setup){r.st.ps=r.st.ps.filter(q=>q.id!==a.id);r.players=r.players.filter(q=>q.id!==a.id);if(host&&r.players.length)r.host=r.players[0].id;if(!r.players.length)r.st=null;else r.st.seq++;}else{r.st=applyAction(r.st,-1,{type:'gone',id:a.id});r.st.seq++;this.bot(r);}}
+      if(!this.ctx.getWebSockets().some(s=>s!==ws&&s.readyState!==3&&r.players.some(p=>p.id===s.deserializeAttachment()?.id))){delete r.chat;delete r.chatSeq;}
       await this.save(r);this.broadcast(this.read()||r);if(!r.st)await this.advertise(this.read()||r);ws.close(1000,'Left');return;
     }
     if(m.t==='start'){
@@ -145,14 +158,14 @@ export class GameRoom extends DurableObject {
     try{ws.close(1000,'Left');}catch{}
   }
   async alarm(){const r=this.read();if(!r)return;if(r.expires<=Date.now()){for(const ws of this.ctx.getWebSockets())ws.close(1000,'Room expired');this.sql.exec("DELETE FROM room");return;}if(r.botAt&&r.botAt<=Date.now()){let s=r.st;if(s&&!s.setup&&!s.over&&s.ps[s.turn].bot){r.st=applyAction(s,s.turn,{type:'roll'});r.st.seq++;}this.bot(r);await this.save(r);this.broadcast(this.read()||r);}else await this.schedule(r);}
-  async webSocketClose(ws,code){try{ws.close(code===1006?1000:code,'Closed');}catch{}const r=this.read();const id=ws.deserializeAttachment()?.id;if(r?.game&&r.game!=='snakes'&&id&&!this.ctx.getWebSockets().some(s=>s!==ws&&s.deserializeAttachment()?.id===id)){await this.depart(r,id,ws);return;}if(r?.key&&r.scope&&!r.st&&ws.deserializeAttachment()?.id===r.host&&!this.ctx.getWebSockets().some(s=>s!==ws&&s.deserializeAttachment()?.id===r.host)){try{await this.env.ROOMS.getByName('directory:'+r.scope+':'+(r.game||'snakes')).updateListing({id:r.key,open:false});}catch{}}}
+  async webSocketClose(ws,code){try{ws.close(code===1006?1000:code,'Closed');}catch{}const r=this.read();const id=ws.deserializeAttachment()?.id;if(r?.chat&&id&&!this.ctx.getWebSockets().some(s=>s!==ws&&s.readyState!==3&&r.players.some(p=>p.id===s.deserializeAttachment()?.id))){delete r.chat;delete r.chatSeq;await this.save(r);}if(r?.game&&r.game!=='snakes'&&id&&!this.ctx.getWebSockets().some(s=>s!==ws&&s.deserializeAttachment()?.id===id)){await this.depart(r,id,ws);return;}if(r?.key&&r.scope&&!r.st&&ws.deserializeAttachment()?.id===r.host&&!this.ctx.getWebSockets().some(s=>s!==ws&&s.deserializeAttachment()?.id===r.host)){try{await this.env.ROOMS.getByName('directory:'+r.scope+':'+(r.game||'snakes')).updateListing({id:r.key,open:false});}catch{}}}
   webSocketError(ws){try{ws.close(1011,'Connection error');}catch{}}
 }
 const SOURCE='https://raw.githubusercontent.com/srinichellappa/ananya-games-web/a4910e15334174b80f42387e78f4830a1c11a495';
 const MIME={js:'application/javascript',css:'text/css',html:'text/html',json:'application/json',webmanifest:'application/manifest+json',png:'image/png',svg:'image/svg+xml',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav',woff2:'font/woff2',ico:'image/x-icon'};
 export default {async fetch(req,env){
   const u=new URL(req.url);
-  if(u.pathname==='/health')return Response.json({app:'Ananya Games',source:'a4910e15334174b80f42387e78f4830a1c11a495',transport:'WebSocket',version:3});
+  if(u.pathname==='/health')return Response.json({app:'Ananya Games',source:'a4910e15334174b80f42387e78f4830a1c11a495',transport:'WebSocket',version:'3.1.0'});
   const directory=u.pathname.match(/^\/lobby\/(public|[a-f0-9]{64})(?:\/([a-z0-9-]{1,30}))?$/);
   if(directory){if(req.method!=='GET')return new Response('Method not allowed',{status:405});return Response.json(await env.ROOMS.getByName('directory:'+directory[1]+':'+(directory[2]||'snakes')).listRooms(),{headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex'}});}
   const match=u.pathname.match(/^\/ws\/([a-f0-9]{32})$/);
