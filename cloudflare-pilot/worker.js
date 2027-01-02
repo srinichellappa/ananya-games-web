@@ -169,7 +169,7 @@ const SOURCE='https://raw.githubusercontent.com/srinichellappa/ananya-games-web/
 const MIME={js:'application/javascript',css:'text/css',html:'text/html',json:'application/json',webmanifest:'application/manifest+json',png:'image/png',svg:'image/svg+xml',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav',woff2:'font/woff2',ico:'image/x-icon'};
 export default {async fetch(req,env){
   const u=new URL(req.url);
-  if(u.pathname==='/health')return Response.json({app:'Ananya Games',source:'a4910e15334174b80f42387e78f4830a1c11a495',transport:'WebSocket',version:'3.1.2'});
+  if(u.pathname==='/health')return Response.json({app:'Ananya Games',source:'a4910e15334174b80f42387e78f4830a1c11a495',transport:'WebSocket',version:'3.1.3'});
   const directory=u.pathname.match(/^\/lobby\/(public|[a-f0-9]{64})(?:\/([a-z0-9-]{1,30}))?$/);
   if(directory){if(req.method!=='GET')return new Response('Method not allowed',{status:405});return Response.json(await env.ROOMS.getByName('directory:'+directory[1]+':'+(directory[2]||'snakes')).listRooms(),{headers:lobbyHeaders(req,u)});}
   const match=u.pathname.match(/^\/ws\/([a-f0-9]{32})$/);
