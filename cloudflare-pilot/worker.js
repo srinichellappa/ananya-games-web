@@ -161,15 +161,18 @@ export class GameRoom extends DurableObject {
   async webSocketClose(ws,code){try{ws.close(code===1006?1000:code,'Closed');}catch{}const r=this.read();const id=ws.deserializeAttachment()?.id;if(r?.chat&&id&&!this.ctx.getWebSockets().some(s=>s!==ws&&s.readyState!==3&&r.players.some(p=>p.id===s.deserializeAttachment()?.id))){delete r.chat;delete r.chatSeq;await this.save(r);}if(r?.game&&r.game!=='snakes'&&id&&!this.ctx.getWebSockets().some(s=>s!==ws&&s.deserializeAttachment()?.id===id)){await this.depart(r,id,ws);return;}if(r?.key&&r.scope&&!r.st&&ws.deserializeAttachment()?.id===r.host&&!this.ctx.getWebSockets().some(s=>s!==ws&&s.deserializeAttachment()?.id===r.host)){try{await this.env.ROOMS.getByName('directory:'+r.scope+':'+(r.game||'snakes')).updateListing({id:r.key,open:false});}catch{}}}
   webSocketError(ws){try{ws.close(1011,'Connection error');}catch{}}
 }
+const APP_ORIGINS=new Set(['https://ananyagames.eyunni.family','https://ananya-games-pilot.eyunni.workers.dev']);
+function allowedOrigin(req,u){const o=req.headers.get('Origin');return o===u.origin||APP_ORIGINS.has(o)&&APP_ORIGINS.has(u.origin);}
+function lobbyHeaders(req,u){const h={'Cache-Control':'no-store','X-Robots-Tag':'noindex','Vary':'Origin'};if(allowedOrigin(req,u)&&req.headers.get('Origin'))h['Access-Control-Allow-Origin']=req.headers.get('Origin');return h;}
 const SOURCE='https://raw.githubusercontent.com/srinichellappa/ananya-games-web/a4910e15334174b80f42387e78f4830a1c11a495';
 const MIME={js:'application/javascript',css:'text/css',html:'text/html',json:'application/json',webmanifest:'application/manifest+json',png:'image/png',svg:'image/svg+xml',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav',woff2:'font/woff2',ico:'image/x-icon'};
 export default {async fetch(req,env){
   const u=new URL(req.url);
-  if(u.pathname==='/health')return Response.json({app:'Ananya Games',source:'a4910e15334174b80f42387e78f4830a1c11a495',transport:'WebSocket',version:'3.1.0'});
+  if(u.pathname==='/health')return Response.json({app:'Ananya Games',source:'a4910e15334174b80f42387e78f4830a1c11a495',transport:'WebSocket',version:'3.1.1'});
   const directory=u.pathname.match(/^\/lobby\/(public|[a-f0-9]{64})(?:\/([a-z0-9-]{1,30}))?$/);
-  if(directory){if(req.method!=='GET')return new Response('Method not allowed',{status:405});return Response.json(await env.ROOMS.getByName('directory:'+directory[1]+':'+(directory[2]||'snakes')).listRooms(),{headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex'}});}
+  if(directory){if(req.method!=='GET')return new Response('Method not allowed',{status:405});return Response.json(await env.ROOMS.getByName('directory:'+directory[1]+':'+(directory[2]||'snakes')).listRooms(),{headers:lobbyHeaders(req,u)});}
   const match=u.pathname.match(/^\/ws\/([a-f0-9]{32})$/);
-  if(match){if(req.headers.get('Origin')!==u.origin)return new Response('Forbidden',{status:403});return env.ROOMS.getByName(match[1]).fetch(req);}
+  if(match){if(!allowedOrigin(req,u))return new Response('Forbidden',{status:403});return env.ROOMS.getByName(match[1]).fetch(req);}
   if(req.method!=='GET'&&req.method!=='HEAD')return new Response('Method not allowed',{status:405});
   const path=u.pathname==='/'?'/index.html':u.pathname;
   if(assets[path])return new Response(assets[path],{headers:{'Content-Type':MIME[path.split('.').pop()]||'text/plain','Cache-Control':'no-store','X-Robots-Tag':'noindex'}});
